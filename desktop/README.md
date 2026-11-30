@@ -1,6 +1,6 @@
 # 词间
 
-看中文释义，拼出英文单词。词间是一个 Windows 桌面应用：按 FSRS 记忆模型安排复习，到点提醒；词库来自 Anki 的 Word Atlas 牌组，作答经自建的同步服务在公司和家里的电脑之间合并。
+看中文释义，拼出英文单词。词间有 Windows 桌面版和 Android 版：按 FSRS 记忆模型安排复习，到点提醒；词库来自 Anki 的 Word Atlas 牌组，作答经自建的同步服务在公司、家里的电脑和手机之间合并。
 
 ![练习](../docs/desktop/screenshots/practice.png)
 
@@ -13,7 +13,8 @@
 - **学习统计**：连续学习天数、一年学习日历、最近 30 天作答量与正确率、CEFR 等级与话题进度，以及每个词的逐次答错记录。
 - **多台电脑轮流用**：作答先保存在本机，每题保存后立即上传；打开或切回窗口时取回另一台电脑的作答，屏幕上已在别处答过的题自动换掉。启动时和每 10 分钟另做一次含词库的完整同步，断网照常练习，联网后补传。
 - **读音**：资源包单独导入，点喇叭或显示出的英文单词依次播放英音、美音。练习页不显示插图，避免靠图片记词。
-- **自动优化**：累计 1,000 条有效复习后，后台每月评估一次 FSRS 参数，只在验证误差更低时启用。
+- **自动优化**：累计 1,000 条有效复习后，后台每月评估一次 FSRS 参数，只在验证误差更低时启用。只有一台电脑（主设备）优化，其他电脑和手机同步时采用它的参数。
+- **Android 版**：功能与桌面相同（不运行参数优化），练习页底部是只含字母、`'`、`-` 和空格的拼写键盘，不弹系统输入法；切到后台时按下次复习时间安排通知。见 [Android 端](../docs/desktop/ANDROID.md)。
 
 ## 截图
 
@@ -34,6 +35,8 @@
 3. （可选）从 GitHub Releases 下载最新的 `media-<版本>` 资源包 `cijian-media.zip`（约 300MB），在“设置 → 插图与音频”导入；生成与版本规则见 [独立媒体资源包](../docs/desktop/MEDIA.md)。没有资源包也能练习文字。
 4. （可选）在“设置 → 启动与窗口”里开启开机自启动（登录后在托盘后台启动），或把关闭窗口改为直接退出。
 
+Android（arm64）：从 GitHub Releases 下载 `Cijian_<版本>_android-arm64.apk` 安装（需允许浏览器安装应用）。首次打开填写同一个同步服务器，允许通知以便到点提醒；资源包用浏览器下载后在“设置 → 插图与音频”选择。新版本在“设置 → 软件更新”检查，下载后覆盖安装，数据保留。
+
 ### 快捷键
 
 | 按键 | 作用 |
@@ -48,18 +51,18 @@
 
 ### 数据与同步
 
-- 数据保存在 `%APPDATA%\com.yleoer.cijian`：本地数据库、服务器设置和导入的资源包。
+- 数据保存在 `%APPDATA%\com.yleoer.cijian`（Android 为应用私有目录）：本地数据库、服务器设置和导入的资源包。
 - 正式作答答一题存一题。应用重启后直接接着出下一道到期题，只丢弃本轮统计和未答完的额外练习。
-- 设计上一次只在一台电脑上练习：作答日志合并后，按作答时间重放得到同一套复习计划。各电脑独立优化 FSRS 参数，暂不同步，见 [SRS 计划](../docs/desktop/SRS-PLAN.md#待办多设备参数优化同步)。
+- 设计上同一时间只在一台设备上练习：作答日志合并后，按作答时间重放得到同一套复习计划。FSRS 参数只在一台电脑（主设备）上优化，其他电脑和手机同步时采用它的参数，见 [SRS 计划](../docs/desktop/SRS-PLAN.md#多设备参数同主设备一致)。
 
 ## 开发
 
 | 目录 | 内容 |
 | --- | --- |
 | `core/` | `cijian-core`：判题、FSRS、本地 SQLite（`store.rs`）、统计（`stats.rs`）、参数优化（`optimize.rs`）、作答日志同步（`sync.rs`、`remote.rs`）、页面接口（`api.rs`） |
-| `app/` | Tauri 2 壳：`cijian://` 协议转发到 `core`，页面来自编译时内嵌的 `dist/`；托盘、窗口与开机自启动 |
+| `app/` | Tauri 2 壳（桌面程序与 Android 库共用 `src/lib.rs`）：`cijian://` 协议与 `api` 命令转发到 `core`，页面来自编译时内嵌的 `dist/`；桌面的托盘、窗口与开机自启动，Android 的提醒与更新检查（`src/mobile.rs`）；`gen/android` 是 Android 工程 |
 | `frontend/` | Vue 页面模板、脚本、样式和前端测试 |
-| `e2e/` | 真实窗口测试与 README 截图脚本（Linux） |
+| `e2e/` | 真实窗口测试、Android 模拟器冒烟测试与 README 截图脚本（Linux） |
 | `vendor/` | 固定版本的 Vue 3.4.21、axios 1.6.7、ECharts 5.4.3 及许可证 |
 | `scripts/` | 前端打包、版本号、FSRS 基准生成（含参考实现 `srs_reference.py`）、WebView2 调试脚本 |
 | `fixtures/` | py-fsrs 对照基准 |
@@ -106,12 +109,24 @@ Linux 的页面地址是 `cijian://localhost/`，渲染引擎为 WebKitGTK，字
 
 在 Windows 上调试真实窗口：设置 `CIJIAN_DEVTOOLS_PORT=9333` 后启动，再运行 `node desktop\scripts\cdp.mjs eval "document.title"` 或 `node desktop\scripts\cdp.mjs shot practice.png`。
 
+### Android
+
+需要 JDK 17、Android SDK/NDK 和 rustup 的 Android 目标，环境与签名见 [Android 端](../docs/desktop/ANDROID.md#构建)。在 `desktop` 目录：
+
+```bash
+npx tauri android build --debug --target x86_64 --apk   # 模拟器调试版
+npx tauri android build --apk --target aarch64           # 手机 release 版（需要签名）
+```
+
+构建钩子按 `TAURI_ENV_PLATFORM` 渲染 Android 页面；`python3 desktop/scripts/build_frontend.py --platform android` 可单独渲染。
+
 ### 测试
 
 ```bash
 cd desktop && cargo test                          # Rust core 与桌面壳
 node --test desktop/frontend/src/*.test.cjs       # 前端逻辑（仓库根目录）
 python3 desktop/e2e/run.py                        # 真实窗口（Linux，约 2.5 分钟）
+python3 desktop/e2e/android.py                    # Android 模拟器（Linux + KVM）
 python3 desktop/e2e/screenshots.py                # 重新生成 README 截图
 ```
 
@@ -130,6 +145,6 @@ python3 desktop/e2e/screenshots.py                # 重新生成 README 截图
 ## 文档
 
 - [产品说明](../PRODUCT.md) · [视觉设计](../DESIGN.md)
-- [桌面端设计](../docs/desktop/DESIGN.md) · [前端说明](../docs/desktop/FRONTEND.md) · [统计页面](../docs/desktop/statistics/FRONTEND.md)
+- [桌面端设计](../docs/desktop/DESIGN.md) · [Android 端](../docs/desktop/ANDROID.md) · [前端说明](../docs/desktop/FRONTEND.md) · [统计页面](../docs/desktop/statistics/FRONTEND.md)
 - [选词规则](../docs/desktop/WORD-SELECTION.md) · [FSRS 与参数优化](../docs/desktop/SRS-PLAN.md) · [独立媒体资源包](../docs/desktop/MEDIA.md)
 - [桌面端测试](../docs/desktop/TESTING.md) · [发布与更新](../docs/desktop/RELEASING.md)

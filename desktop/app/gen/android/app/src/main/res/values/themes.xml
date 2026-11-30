@@ -1,0 +1,6 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Light only, like the pages; the background shows behind the status and gesture bars. -->
+    <style name="Theme.cijian" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+</resources>

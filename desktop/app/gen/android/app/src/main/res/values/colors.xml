@@ -1,0 +1,4 @@
+<resources>
+    <!-- The page's paper colour (paper in frontend/assets/style.css). -->
+    <color name="paper">#FFFEFB</color>
+</resources>

@@ -41,8 +41,9 @@ python -m unittest discover -s server/backend -p 'test_*.py'
 
 - 桌面端 Rust 测试在 `desktop` 目录运行 `cargo test`；只改某个模块时可用 `cargo test -p cijian-core --test <文件名>` 定向执行。
 - 只改前端逻辑时运行 `node --test desktop/frontend/src/*.test.cjs`。
-- 改模板、样式、页面流程（焦点、键盘、结果页与等待页、统计页加载）、协议处理（`app/src/main.rs`）或 Tauri 配置时，在 Linux 上运行 `python3 desktop/e2e/run.py`：它会自动构建，并在 Xvfb 里通过 tauri-driver 驱动真实窗口，不占用桌面的键鼠。发布前也运行一次。分层、命令与仍需手工检查的项目见 `docs/desktop/TESTING.md`。
-- 修改同步协议（`server/backend/ledger.py` 或 `desktop/core/src/sync.rs`、`remote.rs`）时，两端测试都要运行。
+- 改模板、样式、页面流程（焦点、键盘、结果页与等待页、统计页加载）、协议处理（`app/src/lib.rs`）或 Tauri 配置时，在 Linux 上运行 `python3 desktop/e2e/run.py`：它会自动构建，并在 Xvfb 里通过 tauri-driver 驱动真实窗口，不占用桌面的键鼠。发布前也运行一次。分层、命令与仍需手工检查的项目见 `docs/desktop/TESTING.md`。
+- 改 Android 页面（`[data-platform="android"]` 样式、`_keyboard.html`、`keyboard.js`、`mobile.js`）、`app/src/mobile.rs`、两端共用的壳代码或 `app/gen/android` 时，在 Linux 上运行 `python3 desktop/e2e/android.py`（模拟器冒烟测试，环境见 `docs/desktop/ANDROID.md`）。发布前也运行一次。
+- 修改同步协议（`server/backend/ledger.py` 或 `desktop/core/src/sync.rs`、`remote.rs`，含参数同步）时，两端测试都要运行。
 
 ## server 验证范围
 

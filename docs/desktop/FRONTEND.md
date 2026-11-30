@@ -1,6 +1,16 @@
 # 词间前端
 
-页面源码位于 `desktop/frontend`：`templates/` 的 index.html 与 stats.html 由 `desktop/scripts/build_frontend.py` 渲染到 `desktop/dist/`，编译时内嵌进桌面端。Vue 3 管理状态，Axios 请求相对路径 `/api`（Linux 页面地址为 `cijian://localhost/`，Axios 会拒绝 `cijian:` 开头的绝对地址），统计趋势使用 ECharts；三者来自 `desktop/vendor/` 的固定版本，样式与图标为本地资源。请求经 `cijian://` 协议由 `desktop/core/src/api.rs` 在本地处理，不访问远程服务。协议处理（`desktop/app/src/main.rs`）给 `/api/` 响应加 `Cache-Control: no-store`，`/api/media/` 除外（URL 带资源包版本，可以放心缓存）：WebKitGTK 会把非 HTTP 协议的子资源视为永久有效，不加时 Linux 窗口重复读取同一接口（如复习汇总、同步状态）会拿到旧数据。
+页面源码位于 `desktop/frontend`：`templates/` 的 index.html 与 stats.html 由 `desktop/scripts/build_frontend.py` 渲染到 `desktop/dist/`，编译时内嵌进桌面端。Vue 3 管理状态，Axios 请求相对路径 `/api`（Linux 页面地址为 `cijian://localhost/`，Axios 会拒绝 `cijian:` 开头的绝对地址），统计趋势使用 ECharts；三者来自 `desktop/vendor/` 的固定版本，样式与图标为本地资源。请求经 `cijian://` 协议由 `desktop/core/src/api.rs` 在本地处理，不访问远程服务。协议处理（`desktop/app/src/lib.rs`）给 `/api/` 响应加 `Cache-Control: no-store`，`/api/media/` 除外（URL 带资源包版本，可以放心缓存）：WebKitGTK 会把非 HTTP 协议的子资源视为永久有效，不加时 Linux 窗口重复读取同一接口（如复习汇总、同步状态）会拿到旧数据。
+
+## Android 页面
+
+`build_frontend.py --platform android` 用同一套模板渲染 Android 版（`<html data-platform="android">`），差异集中在模板的 `{% if platform == 'android' %}` 分支、`style.css` 末尾的 `[data-platform="android"]` 规则和两个只在 Android 加载的脚本：
+
+- `src/mobile.js`：在 axios 之后、页面脚本之前加载，把 axios 的 adapter 换成 `invoke('api', …)`（Android WebView 拦截自定义协议时没有请求体），并提供返回手势的注册（`cijianMobile.setBackHandler`）。
+- `src/keyboard.js`：拼写键盘 `softKeyboard`，由 `app.js` 合并进练习页；模板在 `templates/_keyboard.html`。答案框带 `inputmode="none"`，不弹系统键盘。规则见 [Android 端](ANDROID.md#拼写键盘)。
+- `_header.html` 的 Android 分支是顶栏（练习／统计切换、`titlebarNote`、同步与设置按钮），没有侧栏、窗口按钮和 `window-controls.js`。切换页面用 `goToPage()`（`location.replace`）。
+- `workspace.js` 的 `android` 为真时：`initDesktopShell()` 改走 `initAndroidShell()`（不查询窗口是否可见；按 `backAvailable` 注册或注销返回手势；首次启动请求一次通知权限）；`handleBack()` 依次关闭设置、同步面板、统计明细，再交给页面的 `pageBack()`（练习页退出本轮或关闭结果页，统计页回到练习）。设置里“启动与窗口”换成“复习提醒”，软件更新改为检查 `check_update` 并用浏览器打开 APK。
+- 壳在切到后台、回到前台时发出与托盘相同的 `cijian-window-hidden` / `cijian-window-shown` 事件，页面沿用桌面的暂停计时、关闭结果页、换掉未看过的题等处理。
 
 ## 窗口布局与快捷键
 
