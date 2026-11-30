@@ -322,8 +322,8 @@ impl Store {
     }
 
     /// Records the server's set. When another device owns it, this device switches to it
-    /// like an accepted run (due dates kept, each word replayed on its next answer) and
-    /// drops its own active run, so restarts keep following. Returns whether the rules changed.
+    /// like an accepted run (every word replayed with it at once) and drops its own active
+    /// run, so restarts keep following. Returns whether the rules changed.
     pub fn apply_shared_parameters(&self, shared: &Value) -> ApiResult<bool> {
         let parameters = shared_values(shared).map_err(ApiError::BadRequest)?;
         let owner = shared["device_id"].as_str().filter(|id| !id.is_empty());
@@ -345,6 +345,7 @@ impl Store {
             tx.execute("UPDATE fsrs_optimizer_state SET active_run_id=NULL WHERE id=1", [])?;
             if active.version != inner.active.version {
                 active.save(&tx)?;
+                crate::sync::replay_stale(&tx, &active.srs, &active.version)?;
                 updated = Some(active);
             }
         }
@@ -485,6 +486,7 @@ impl Store {
                         ("superseded", "现用配置已变更，本次候选不启用".to_string(), now + TimeDelta::days(1))
                     } else {
                         active.save(&tx).map_err(|e| e.to_string())?;
+                        crate::sync::replay_stale(&tx, &active.srs, &active.version).map_err(|e| e.to_string())?;
                         tx.execute("UPDATE fsrs_optimizer_state SET active_run_id=? WHERE id=1", [run_id]).map_err(db_error)?;
                         updated = Some(active);
                         ("accepted", "验证误差改善，已自动启用".to_string(), next_month(now))

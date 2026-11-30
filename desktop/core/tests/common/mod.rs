@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{TimeDelta, TimeZone, Utc};
 use cijian_core::api::{App, AppConfig, Request};
-use cijian_core::fsrs::{Card, State};
+use cijian_core::fsrs::{Card, Rating, State};
 use cijian_core::optimize::OptimizationConfig;
-use cijian_core::srs::MemoryConfig;
+use cijian_core::srs::{fuzz_sample, MemoryConfig, Srs};
 use cijian_core::store::Store;
-use cijian_core::time::{time_text, Time};
+use cijian_core::time::{parse_time, time_text, Time};
 use cijian_core::vocab::parse_snapshot;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -120,6 +120,18 @@ impl Env {
             rows.push(db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap().to_string());
         }
         rows
+    }
+
+    /// `source`'s full log replayed from a fresh card with `config` (`card_id` is 0).
+    pub fn replayed(&self, source: &str, config: MemoryConfig) -> Card {
+        let db = self.db();
+        let mut stmt = db.prepare("SELECT reviewed_at,rating,attempt_id FROM word_reviews WHERE word_key=? ORDER BY reviewed_at,attempt_id").unwrap();
+        let logs: Vec<_> = stmt.query_map([format!("word-atlas:{source}")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?)))
+            .unwrap().map(|r| {
+                let (at, rating, attempt) = r.unwrap();
+                (parse_time(&at).unwrap(), Rating::try_from(rating).unwrap(), Some(fuzz_sample(&attempt)))
+            }).collect();
+        Srs::new(config).unwrap().scheduler.reschedule(&Card::new(0, logs[0].0), &logs)
     }
 
     /// Writes a review-state card due at `due` for `source`.

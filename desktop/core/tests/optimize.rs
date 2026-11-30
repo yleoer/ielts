@@ -166,23 +166,26 @@ fn monthly_skip_is_recorded_and_new_data_accumulates() {
 }
 
 #[test]
-fn activation_preserves_due_dates_and_accepts_an_outstanding_question() {
+fn activation_replays_every_word_and_accepts_an_outstanding_question() {
     let env = env();
     seed(&env, 100, 11);
     let store = env.store();
     let question = store.queue("pending", None, "scheduled").unwrap()["items"][0].clone();
-    let dues = |env: &Env| -> Vec<(String, i64)> {
+    let rows = |env: &Env| -> Vec<(String, String, i64, String)> {
         let db = env.db();
-        let mut stmt = db.prepare("SELECT due,version FROM word_memory ORDER BY id").unwrap();
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        let mut stmt = db.prepare("SELECT word_key,due,version,config_version FROM word_memory ORDER BY id").unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect()
     };
-    let before = dues(&env);
     let result = store.check_optimization(&config(), &candidate(true)).unwrap().unwrap();
     assert_eq!(result["status"], "accepted");
     assert_eq!(result["activated_version"], store.config_version());
     assert_ne!(result["baseline_version"], store.config_version());
     assert!((store.memory_config().parameters[0] - DEFAULT_PARAMETERS[0] * 1.05).abs() < 1e-12);
-    assert_eq!(dues(&env), before);
+    // Every word is replayed with the new parameters right away; that is not an answer.
+    for (key, due, version, config_version) in rows(&env) {
+        let replayed = env.replayed(key.strip_prefix("word-atlas:").unwrap(), store.memory_config());
+        assert_eq!((due, version, config_version), (time_text(replayed.due), 1, store.config_version()), "{key}");
+    }
     assert_eq!(store.optimization_status(&config()).unwrap()["active_run_id"], result["id"]);
     env.advance(TimeDelta::seconds(7));
     let answer = store.submit(&json!({"session_id": "pending", "attempt_id": question["attempt_id"], "user_input": "answer",

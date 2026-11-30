@@ -470,6 +470,37 @@ fn the_owners_next_run_reaches_the_followers_and_answers_replay_alike() {
 }
 
 #[test]
+fn devices_that_scheduled_with_other_parameters_share_the_owners_schedule() {
+    let remote = server(500);
+    let (office_env, phone) = (device(), device());
+    phone.store().set_optimizes(false);
+    // Before the server shared parameters, the phone replayed the office answer with the defaults.
+    office_env.review("apple", "wrong");
+    sync_all(office_env.store(), remote.as_ref()).unwrap();
+    sync_all(phone.store(), remote.as_ref()).unwrap();
+    phone.set(office_env.now() + TimeDelta::hours(1));
+    phone.review("banana", "wrong");
+    sync_all(phone.store(), remote.as_ref()).unwrap();
+    let defaults = phone.replayed("apple", MemoryConfig { enable_fuzzing: false, ..MemoryConfig::default() });
+    assert_eq!(card(&phone, "apple")["stability"], json!(defaults.stability));
+
+    // Reopening with its accepted run replays the office's own words with it, as an upgrade does.
+    let office = accept(&office_env, 0.3);
+    assert_eq!(card(&office_env, "apple")["stability"], json!(office_env.replayed("apple", office.memory_config()).stability));
+    assert_ne!(card(&office_env, "apple"), card(&phone, "apple"));
+    sync_all(&office, remote.as_ref()).unwrap();
+    // Following replays every word at once, not only those answered later.
+    let followed = sync_all(phone.store(), remote.as_ref()).unwrap();
+    assert!(followed["message"].as_str().unwrap().contains("复习计划已按新参数重排"));
+    for source in ["apple", "banana"] {
+        assert_eq!(card(&office_env, source), card(&phone, source), "{source}");
+    }
+    office_env.set(phone.now());
+    let plan = |store: &Store| { let s = store.summary().unwrap(); (s["due_count"].clone(), s["next_due"].clone()) };
+    assert_eq!(plan(&office), plan(phone.store()));
+}
+
+#[test]
 fn a_desktop_takes_over_from_a_silent_owner() {
     let remote = server(500);
     let (office_env, home_env) = (device(), device());

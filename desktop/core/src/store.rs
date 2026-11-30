@@ -170,14 +170,13 @@ pub(crate) struct MemoryRow {
     pub due: String,
     pub state: i64,
     pub version: i64,
-    pub config_version: String,
 }
 
 pub(crate) fn memory_rows(db: &Connection) -> ApiResult<HashMap<String, MemoryRow>> {
-    let mut stmt = db.prepare("SELECT word_key,card_json,due,state,version,config_version FROM word_memory")?;
+    let mut stmt = db.prepare("SELECT word_key,card_json,due,state,version FROM word_memory")?;
     let rows = stmt.query_map([], |r| {
         Ok((r.get::<_, String>(0)?, MemoryRow {
-            card_json: r.get(1)?, due: r.get(2)?, state: r.get(3)?, version: r.get(4)?, config_version: r.get(5)?,
+            card_json: r.get(1)?, due: r.get(2)?, state: r.get(3)?, version: r.get(4)?,
         }))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -223,6 +222,11 @@ impl Store {
             None => Active::new(config)?,
         };
         active.save(&db)?;
+        // Cards scheduled with other parameters (by a version that kept due dates on a change)
+        // follow the parameters in force from now on.
+        let tx = db.unchecked_transaction()?;
+        crate::sync::replay_stale(&tx, &active.srs, &active.version)?;
+        tx.commit()?;
         crate::optimize::recover_interrupted(&db, now())?;
         let vocabulary = Self::load_vocabulary(&db)?;
         Ok(Store { inner: Mutex::new(Inner { db, vocabulary, active }), now, sync_running: Mutex::new(()),
@@ -503,23 +507,21 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
             _ => return Err(ApiError::conflict("词条已更新或移出练习池，请重新获取")),
         };
         let row: Option<MemoryRow> = tx.query_row(
-            "SELECT card_json,due,state,version,config_version FROM word_memory WHERE word_key=?", [&word_key],
-            |r| Ok(MemoryRow { card_json: r.get(0)?, due: r.get(1)?, state: r.get(2)?, version: r.get(3)?, config_version: r.get(4)? }),
+            "SELECT card_json,due,state,version FROM word_memory WHERE word_key=?", [&word_key],
+            |r| Ok(MemoryRow { card_json: r.get(0)?, due: r.get(1)?, state: r.get(2)?, version: r.get(3)? }),
         ).optional()?;
         if row.as_ref().map_or(0, |r| r.version) != card_version {
             return Err(ApiError::conflict("这个词已在其他题目中完成复习，请继续下一题"));
         }
         let (card, before_json) = match &row {
             Some(row) => {
-                let mut card: Card = serde_json::from_str(&row.card_json)?;
+                // Already replayed with the parameters in force (see `sync::replay_stale`).
+                let card: Card = serde_json::from_str(&row.card_json)?;
                 if card.last_review.is_some_and(|last| reviewed <= last) {
                     return Err(ApiError::conflict("作答时间必须晚于上次复习，请重新获取题目"));
                 }
                 if mode == "scheduled" && reviewed < card.due {
                     return Err(ApiError::conflict("这个词尚未到期，请重新获取题目"));
-                }
-                if row.config_version != active.version {
-                    card = active.srs.scheduler.reschedule(&card, &crate::sync::review_logs(&tx, &word_key)?);
                 }
                 let before = serde_json::to_string(&card)?;
                 (card, Some(before))

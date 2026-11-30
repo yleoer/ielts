@@ -4,7 +4,7 @@ members = ["core", "app"]
 
 [workspace.package]
 edition = "2021"
-version = "0.8.1"
+version = "0.8.2"
 
 # fsrs-rs training is slow unoptimized; keep debug builds of our crates fast to compile.
 [profile.dev.package.fsrs]
