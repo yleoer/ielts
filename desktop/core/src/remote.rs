@@ -193,7 +193,7 @@ fn sync(store: &Store, remote: &dyn Remote, vocabulary: bool) -> ApiResult<Value
     let log = format!("上传 {uploaded} 条作答，合并其他设备 {merged} 条");
     let mut message = if vocabulary { format!("词库已更新；{log}") } else { log };
     if adopted {
-        message.push_str("；已改用主设备优化的 FSRS 参数");
+        message.push_str("；已改用主设备优化的 FSRS 参数，复习计划已按新参数重排");
     }
     Ok(json!({"success": true, "message": message,
               "uploaded_attempts": uploaded, "merged_attempts": merged, "adopted_parameters": adopted}))

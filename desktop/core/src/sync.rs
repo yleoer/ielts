@@ -74,16 +74,31 @@ pub(crate) fn review_logs(db: &Connection, word_key: &str) -> ApiResult<Vec<(Tim
     }).collect()
 }
 
-/// Rebuilds one word's card from its full log (the word has just received at least one answer).
-fn replay(db: &Connection, srs: &Srs, version: &str, word_key: &str) -> ApiResult<()> {
+/// Rebuilds one word's card from its full log. A new answer from another device (`answered`)
+/// bumps the card version, so a question already issued for the word is refused; a change of
+/// parameters does not, and that question can still be submitted.
+fn replay(db: &Connection, srs: &Srs, version: &str, word_key: &str, answered: bool) -> ApiResult<()> {
     let id: i64 = db.query_row("SELECT id FROM word_memory WHERE word_key=?", [word_key], |r| r.get(0))?;
     let logs = review_logs(db, word_key)?;
     let (first, last) = (&logs[0], &logs[logs.len() - 1]);
     let card = srs.scheduler.reschedule(&Card::new(id, first.0), &logs);
-    db.execute("UPDATE word_memory SET card_json=?,due=?,state=?,stability=?,first_review=?,last_review=?,version=version+1,config_version=? WHERE id=?",
+    db.execute("UPDATE word_memory SET card_json=?,due=?,state=?,stability=?,first_review=?,last_review=?,version=version+?,config_version=? WHERE id=?",
         params![serde_json::to_string(&card)?, time_text(card.due), card.state as i64, card.stability, time_text(first.0),
-                time_text(last.0), version, id])?;
+                time_text(last.0), answered as i64, version, id])?;
     Ok(())
+}
+
+/// Replays every word last scheduled with other parameters, so a card is always its full
+/// log replayed with the parameters in force, and devices sharing the log and the
+/// parameters share the schedule. Due dates move when the parameters change.
+pub(crate) fn replay_stale(db: &Connection, srs: &Srs, version: &str) -> ApiResult<usize> {
+    let keys: Vec<String> = db.prepare("SELECT word_key FROM word_memory m WHERE config_version<>?
+        AND EXISTS (SELECT 1 FROM word_reviews r WHERE r.word_key=m.word_key)")?
+        .query_map([version], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    for key in &keys {
+        replay(db, srs, version, key, false)?;
+    }
+    Ok(keys.len())
 }
 
 impl Store {
@@ -160,7 +175,7 @@ impl Store {
             merged += 1;
         }
         for key in &affected {
-            replay(&tx, &inner.active.srs, &version, key)?;
+            replay(&tx, &inner.active.srs, &version, key, true)?;
         }
         set_state(&tx, "cursor", &next_cursor.to_string())?;
         set_state(&tx, "last_sync_at", &now)?;

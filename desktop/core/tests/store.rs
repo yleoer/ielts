@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use chrono::{TimeDelta, TimeZone, Utc};
 use cijian_core::api::{App, AppConfig, Request};
 use cijian_core::error::ApiError;
-use cijian_core::srs::MemoryConfig;
+use cijian_core::fsrs::{Card, Rating};
+use cijian_core::srs::{fuzz_sample, MemoryConfig, Srs};
 use cijian_core::store::Store;
 use cijian_core::time::{parse_time, time_text, Time};
 use cijian_core::vocab::{parse_snapshot, Word};
@@ -244,7 +245,7 @@ fn missing_and_duplicate_source_ids_are_rejected() {
 }
 
 #[test]
-fn parameter_change_replays_logs_on_next_review() {
+fn parameter_change_replays_every_word_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cijian.db");
     let clock = Arc::new(Mutex::new(Utc.with_ymd_and_hms(2026, 10, 29, 8, 0, 0).unwrap()));
@@ -267,15 +268,28 @@ fn parameter_change_replays_logs_on_next_review() {
     let old_due = due(&answer);
     drop(store);
     let store = open(0.8);
-    // Due date is kept until the next review applies the new parameters.
-    assert_eq!(store.queue("s", None, "scheduled").unwrap()["items"][0]["memory"]["due"], time_text(old_due));
+    // Reopening with other parameters replays the word with them at once, without counting an answer.
+    let db = Connection::open(&path).unwrap();
+    let (due_text, card_version, config_version): (String, i64, String) =
+        db.query_row("SELECT due,version,config_version FROM word_memory", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    let mut stmt = db.prepare("SELECT reviewed_at,rating,attempt_id FROM word_reviews ORDER BY reviewed_at,attempt_id").unwrap();
+    let logs: Vec<_> = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?))).unwrap()
+        .map(|r| { let (t, rating, id) = r.unwrap(); (parse_time(&t).unwrap(), Rating::try_from(rating).unwrap(), Some(fuzz_sample(&id))) })
+        .collect();
+    let srs = Srs::new(MemoryConfig { enable_fuzzing: false, desired_retention: 0.8, ..MemoryConfig::default() }).unwrap();
+    let expected = srs.scheduler.reschedule(&Card::new(0, logs[0].0), &logs);
+    assert_ne!(expected.due, old_due, "the new retention must move this card");
+    assert_eq!((due_text, card_version, config_version), (time_text(expected.due), 3, store.config_version()));
+    // Practice continues from the replayed card.
+    *clock.lock().unwrap() = expected.due;
     let q = store.queue("s", None, "scheduled").unwrap()["items"][0].clone();
+    assert_eq!(q["memory"]["due"], time_text(expected.due));
     *clock.lock().unwrap() += TimeDelta::seconds(7);
     let at = *clock.lock().unwrap();
-    let replayed = store.submit(&json!({"attempt_id": q["attempt_id"], "session_id": "s", "user_input": "apple",
+    let next = store.submit(&json!({"attempt_id": q["attempt_id"], "session_id": "s", "user_input": "apple",
         "duration_ms": 7000, "reviewed_at": time_text(at)})).unwrap();
-    assert_eq!(replayed["card_version"], 4);
-    assert!(due(&replayed) > at);
+    assert_eq!(next["card_version"], 4);
+    assert!(due(&next) > at);
 }
 
 #[test]
