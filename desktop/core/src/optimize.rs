@@ -191,12 +191,14 @@ pub fn optimize(logs: &[ReviewLog], current: Option<[f64; 21]>, trainer: Trainer
 }
 
 /// Production evaluation: [`optimize`] with [`train_fsrs`].
+#[cfg(feature = "optimizer")]
 pub fn evaluate_with_fsrs_rs(logs: &[ReviewLog], baseline: [f64; 21]) -> Result<Value, String> {
     optimize(logs, Some(baseline), &train_fsrs, chrono::Utc::now())
 }
 
 /// Fits parameters with fsrs-rs. Each item is a card's history up to a review at
 /// least one day after the previous one; `delta_t` counts whole elapsed days.
+#[cfg(feature = "optimizer")]
 pub fn train_fsrs(logs: &[ReviewLog]) -> Result<Vec<f64>, String> {
     let mut by_card: Vec<(i64, Vec<&ReviewLog>)> = vec![];
     let mut index: HashMap<i64, usize> = HashMap::new();
@@ -240,14 +242,37 @@ pub fn next_month(now: Time) -> Time {
     date.and_time(local.time()).and_local_timezone(shanghai()).unwrap().to_utc()
 }
 
-/// Parameters of the run recorded as active, if it was accepted.
-pub(crate) fn accepted_parameters(db: &Connection) -> ApiResult<Option<[f64; 21]>> {
-    let report: Option<String> = db.query_row("SELECT r.report_json FROM fsrs_optimizer_state s
-        JOIN fsrs_optimization_runs r ON r.id=s.active_run_id WHERE s.id=1 AND r.status='accepted'", [], |r| r.get(0)).optional()?;
-    let Some(report) = report else { return Ok(None) };
+/// Parameters and finish time of the run recorded as active, if it was accepted.
+fn accepted_run(db: &Connection) -> ApiResult<Option<([f64; 21], String)>> {
+    let run: Option<(String, String)> = db.query_row("SELECT r.report_json,r.finished_at FROM fsrs_optimizer_state s
+        JOIN fsrs_optimization_runs r ON r.id=s.active_run_id WHERE s.id=1 AND r.status='accepted'", [],
+        |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let Some((report, finished_at)) = run else { return Ok(None) };
     let report: Value = serde_json::from_str(&report)?;
     let values: Vec<f64> = serde_json::from_value(report["parameters"].clone())?;
-    Ok(Some(as_parameters(&values).map_err(ApiError::Unavailable)?))
+    Ok(Some((as_parameters(&values).map_err(ApiError::Unavailable)?, finished_at)))
+}
+
+/// `sync_state` key of the set last received from the server (see [`Store::apply_shared_parameters`]).
+const SHARED_PARAMETERS: &str = "shared_parameters";
+
+/// The owner's set as last received: `{"device_id", "parameters", "adopted_at"}`.
+fn shared_parameters(db: &Connection) -> ApiResult<Option<Value>> {
+    crate::sync::state(db, SHARED_PARAMETERS)?.map(|text| Ok(serde_json::from_str(&text)?)).transpose()
+}
+
+fn shared_values(shared: &Value) -> Result<[f64; 21], String> {
+    let values: Vec<f64> = serde_json::from_value(shared["parameters"].clone()).map_err(|_| "同步服务器返回了无效的 FSRS 参数".to_string())?;
+    values.as_slice().try_into().map_err(|_| "同步服务器返回了无效的 FSRS 参数".to_string())
+}
+
+/// Parameters in force at startup: this device's accepted run, otherwise the set it
+/// follows (cleared runs are not reused once another device owns the parameters).
+pub(crate) fn startup_parameters(db: &Connection) -> ApiResult<Option<[f64; 21]>> {
+    if let Some((parameters, _)) = accepted_run(db)? {
+        return Ok(Some(parameters));
+    }
+    shared_parameters(db)?.map(|shared| shared_values(&shared).map_err(ApiError::Unavailable)).transpose()
 }
 
 /// The app runs training in-process, so a `running` row at startup was cut off.
@@ -269,6 +294,81 @@ fn record(mut row: serde_json::Map<String, Value>) -> ApiResult<Value> {
 }
 
 impl Store {
+    /// Devices that never optimize (the phone, or `CIJIAN_OPTIMIZATION=0`) only follow the shared set.
+    pub fn set_optimizes(&self, enabled: bool) {
+        self.optimizes.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Another device owns the parameters: this one follows them and does not optimize.
+    pub fn follows_shared_parameters(&self) -> ApiResult<bool> {
+        let device = self.device_id()?;
+        Ok(shared_parameters(&self.lock().db)?.is_some_and(|shared| shared["device_id"] != device.as_str()))
+    }
+
+    /// The set this device offers to the server on a full sync: its accepted run, or the
+    /// shared set it follows (so it can take over a silent owner). Default parameters are
+    /// never offered, so a device that has not optimized yet cannot claim ownership.
+    pub(crate) fn parameter_offer(&self) -> ApiResult<Option<Value>> {
+        if !self.optimizes.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let device = self.device_id()?;
+        let inner = self.lock();
+        let offer = match accepted_run(&inner.db)? {
+            Some((parameters, adopted_at)) => Some(json!({"parameters": parameters.to_vec(), "adopted_at": adopted_at})),
+            None => shared_parameters(&inner.db)?.map(|shared| json!({"parameters": shared["parameters"], "adopted_at": shared["adopted_at"]})),
+        };
+        Ok(offer.map(|mut offer| { offer["device_id"] = device.into(); offer }))
+    }
+
+    /// Records the server's set. When another device owns it, this device switches to it
+    /// like an accepted run (due dates kept, each word replayed on its next answer) and
+    /// drops its own active run, so restarts keep following. Returns whether the rules changed.
+    pub fn apply_shared_parameters(&self, shared: &Value) -> ApiResult<bool> {
+        let parameters = shared_values(shared).map_err(ApiError::BadRequest)?;
+        let owner = shared["device_id"].as_str().filter(|id| !id.is_empty());
+        let adopted_at = shared["adopted_at"].as_str().filter(|t| parse_time(t).is_ok());
+        let (Some(owner), Some(adopted_at)) = (owner, adopted_at) else {
+            return Err(ApiError::bad("同步服务器返回了无效的 FSRS 参数"));
+        };
+        let device = self.device_id()?;
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        let record = json!({"device_id": owner, "parameters": parameters.to_vec(), "adopted_at": adopted_at});
+        let tx = inner.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::sync::set_state(&tx, SHARED_PARAMETERS, &record.to_string())?;
+        let mut updated = None;
+        if owner != device {
+            let active = Active::new(MemoryConfig { parameters, ..inner.active.srs.config.clone() }).map_err(|_| {
+                ApiError::bad("同步服务器返回的 FSRS 参数超出允许范围")
+            })?;
+            tx.execute("UPDATE fsrs_optimizer_state SET active_run_id=NULL WHERE id=1", [])?;
+            if active.version != inner.active.version {
+                active.save(&tx)?;
+                updated = Some(active);
+            }
+        }
+        tx.commit()?;
+        let changed = updated.is_some();
+        if let Some(active) = updated {
+            inner.active = active;
+        }
+        Ok(changed)
+    }
+
+    /// Where the parameters in force come from, for the statistics page.
+    fn parameter_source(&self, db: &Connection) -> ApiResult<Value> {
+        if let Some((_, adopted_at)) = accepted_run(db)? {
+            return Ok(json!({"source": "local", "adopted_at": adopted_at, "follows": false}));
+        }
+        let device = crate::sync::state(db, "device_id")?;
+        Ok(match shared_parameters(db)? {
+            Some(shared) => json!({"source": "shared", "adopted_at": shared["adopted_at"],
+                                   "follows": device.as_deref() != shared["device_id"].as_str()}),
+            None => json!({"source": "default", "adopted_at": null, "follows": false}),
+        })
+    }
+
     pub fn optimization_status(&self, config: &OptimizationConfig) -> ApiResult<Value> {
         let inner = self.lock();
         let mut state = query_objects(&inner.db, "SELECT * FROM fsrs_optimizer_state WHERE id=1", &[])?.remove(0);
@@ -279,7 +379,7 @@ impl Store {
             ("enabled", json!(config.enabled)), ("minimum_reviews", json!(MINIMUM_REVIEWS)),
             ("min_new_reviews", json!(config.min_new_reviews)), ("check_interval_seconds", json!(config.check_interval_seconds)),
             ("current_version", json!(inner.active.version)), ("desired_retention", json!(inner.active.srs.config.desired_retention)),
-            ("running_run_id", json!(running)),
+            ("running_run_id", json!(running)), ("parameters", self.parameter_source(&inner.db)?),
         ] {
             status[key] = value;
         }
@@ -300,7 +400,8 @@ impl Store {
     /// One scheduled check: records the evaluated volume, and once a month (after at
     /// least `MINIMUM_REVIEWS` effective reviews) trains, validates and maybe activates.
     pub fn check_optimization(&self, config: &OptimizationConfig, evaluation: Evaluation) -> ApiResult<Option<Value>> {
-        if !config.enabled {
+        // Only the owner of the shared parameters optimizes; the others would conflict with it.
+        if !config.enabled || self.follows_shared_parameters()? {
             return Ok(None);
         }
         let Some((run_id, skipped, logs, baseline)) = self.claim(config)? else { return Ok(None) };

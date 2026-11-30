@@ -151,6 +151,7 @@ fn file(path: Option<PathBuf>) -> Response {
 impl App {
     pub fn new(store: Store, config: AppConfig, optimization: OptimizationConfig) -> Self {
         let media = MediaManager::new(config.media_dir.as_deref());
+        store.set_optimizes(optimization.enabled);
         App {
             store, config, optimization,
             connect: Box::new(|c| Arc::new(HttpRemote::new(c.clone()))),

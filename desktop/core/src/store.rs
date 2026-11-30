@@ -161,6 +161,8 @@ pub struct Store {
     now: Clock,
     /// Held for the whole of a server sync (see `remote::sync_all`).
     pub(crate) sync_running: Mutex<()>,
+    /// Whether this device optimizes FSRS parameters and so may publish them (see `remote::sync`).
+    pub(crate) optimizes: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) struct MemoryRow {
@@ -214,15 +216,17 @@ impl Store {
             tx.execute("INSERT INTO schema_migrations VALUES('server-sync-history',?)", [time_text(now())])?;
             tx.commit()?;
         }
-        // Parameters accepted by an earlier optimization run replace the configured defaults.
-        let active = match crate::optimize::accepted_parameters(&db)? {
+        // Parameters accepted by an earlier optimization run, or the owner's set this device
+        // follows, replace the configured defaults.
+        let active = match crate::optimize::startup_parameters(&db)? {
             Some(parameters) => Active::new(MemoryConfig { parameters, ..config })?,
             None => Active::new(config)?,
         };
         active.save(&db)?;
         crate::optimize::recover_interrupted(&db, now())?;
         let vocabulary = Self::load_vocabulary(&db)?;
-        Ok(Store { inner: Mutex::new(Inner { db, vocabulary, active }), now, sync_running: Mutex::new(()) })
+        Ok(Store { inner: Mutex::new(Inner { db, vocabulary, active }), now, sync_running: Mutex::new(()),
+                   optimizes: std::sync::atomic::AtomicBool::new(true) })
     }
 
     /// Scheduling rules currently in force (thresholds and FSRS parameters).

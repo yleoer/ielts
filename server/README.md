@@ -1,12 +1,13 @@
 # 同步服务
 
-`server/` 是桌面端“词间”（[desktop](../desktop/README.md)）的精简同步服务，基于 Python Flask + SQLite。它只做三件事：
+`server/` 是“词间”（Windows 与 Android，见 [desktop](../desktop/README.md)）的精简同步服务，基于 Python Flask + SQLite。它只做这几件事：
 
 - 只读读取 Anki `collection.anki2`，通过 `GET /api/vocab` 提供 Word Atlas 词库快照；
 - 通过 `POST /api/sync` 保存各设备上传的作答，并按游标返回完整作答日志；
+- 通过 `/api/parameters` 保存一台电脑（主设备）优化的 FSRS 参数，供其他电脑和手机采用；
 - 默认每小时从 anki-sync-server 复制并检查 `collection.anki2`，记录新发现的已学词历史。
 
-练习页、统计页、插图、FSRS 调度与参数优化都在桌面端运行，服务端不再提供页面、媒体或统计接口。接口与数据见 [服务概览](../docs/server/SPEC.md)。
+练习页、统计页、插图、FSRS 调度与参数优化都在客户端运行，服务端不再提供页面、媒体或统计接口。接口与数据见 [服务概览](../docs/server/SPEC.md)。
 
 ## 本地 Python 运行
 

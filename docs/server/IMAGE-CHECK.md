@@ -67,6 +67,7 @@ python3 server/scripts/check_image.py 'yleoer/ielts-typing-practice@sha256:替�
 - 在容器临时目录构造最小 Anki SQLite，检查带 `word_atlas::excluded` 的暂停词被过滤，且已学变体可让其保留项进入练习池；不读取真实 Anki 数据。
 - 确认打包后的 `vocabulary.py` 可用：`/api/vocab` 返回空的 `sync_history` 基线。行为细节由本机单元测试覆盖。
 - `/api/sync` 接受一条作答并在日志中返回，再次上传同一 `attempt_id` 记为重复，验证临时 SQLite 初始化与读写。
+- `/api/parameters` 初始为空；第一台提交的设备成为主设备，另一台再提交时返回主设备的那组。
 - 已退役的 `/`、`/stats.html`、`/api/stats/overview` 返回 404。
 - 镜像中未安装 `fsrs` 与 `torch`。
 
