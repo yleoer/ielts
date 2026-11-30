@@ -6,11 +6,14 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use chrono::TimeDelta;
-use cijian_core::fsrs::{Card, Rating};
+use cijian_core::fsrs::{Card, Rating, DEFAULT_PARAMETERS};
+use cijian_core::optimize::OptimizationConfig;
 use cijian_core::remote::{sync_all, sync_answers, Remote};
 use cijian_core::srs::{fuzz_sample, MemoryConfig, Srs};
-use cijian_core::time::parse_time;
+use cijian_core::store::Store;
+use cijian_core::time::{parse_time, time_text};
 use common::{at, word, Env};
+use rusqlite::params;
 use serde_json::{json, Value};
 
 #[derive(Default)]
@@ -21,6 +24,11 @@ struct FakeServer {
     page: usize,
     offline: Mutex<bool>,
     requests: Mutex<Vec<Value>>,
+    /// The owner's FSRS parameters, as `server/backend/ledger.py` keeps them.
+    parameters: Mutex<Value>,
+    /// The next offer from another device finds the owner silent for too long.
+    owner_silent: Mutex<bool>,
+    offers: Mutex<Vec<Value>>,
 }
 
 impl Remote for FakeServer {
@@ -49,6 +57,18 @@ impl Remote for FakeServer {
         let page: Vec<Value> = log.iter().skip(cursor).take(self.page).cloned().collect();
         Ok(json!({"accepted": accepted, "attempts": page, "next_cursor": cursor + page.len(),
                   "more": cursor + page.len() < log.len()}))
+    }
+
+    fn parameters(&self, offer: Option<&Value>) -> Result<Value, String> {
+        let mut current = self.parameters.lock().unwrap();
+        if let Some(offer) = offer {
+            self.offers.lock().unwrap().push(offer.clone());
+            let silent = std::mem::take(&mut *self.owner_silent.lock().unwrap());
+            if current.is_null() || current["device_id"] == offer["device_id"] || silent {
+                *current = offer.clone();
+            }
+        }
+        Ok(current.clone())
     }
 }
 
@@ -364,4 +384,133 @@ fn damaged_settings_files_are_reported() {
     assert!(cijian_core::remote::ServerConfig::load(&path).unwrap_err().contains("不是有效 JSON"));
     std::fs::write(&path, r#"{"url": "ftp://x", "token": "t"}"#).unwrap();
     assert!(cijian_core::remote::ServerConfig::load(&path).is_err());
+}
+
+/// Records an accepted optimization run whose first weight is `first`, as the optimizer would.
+fn accept(env: &Env, first: f64) -> Store {
+    let mut parameters = DEFAULT_PARAMETERS;
+    parameters[0] = first;
+    let db = env.db();
+    let finished = time_text(env.now());
+    db.execute("INSERT INTO fsrs_optimization_runs(status,owner,started_at,finished_at,snapshot_review_id,total_events,
+        effective_reviews,new_effective_reviews,baseline_version,report_json) VALUES('accepted','',?,?,0,0,0,0,'',?)",
+        params![finished, finished, json!({"parameters": parameters.to_vec()}).to_string()]).unwrap();
+    db.execute("UPDATE fsrs_optimizer_state SET active_run_id=last_insert_rowid() WHERE id=1", []).unwrap();
+    env.reopen()
+}
+
+fn first_weight(store: &Store) -> f64 {
+    store.memory_config().parameters[0]
+}
+
+fn last_checked(env: &Env) -> Option<String> {
+    env.db().query_row("SELECT last_checked_at FROM fsrs_optimizer_state WHERE id=1", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn the_owner_desktop_publishes_and_the_other_desktop_and_the_phone_follow() {
+    let remote = server(500);
+    let (office_env, home_env, phone) = (device(), device(), device());
+    let (office, home) = (accept(&office_env, 0.3), accept(&home_env, 0.25));
+    phone.store().set_optimizes(false);
+
+    // The first desktop to publish owns the parameters and keeps its own.
+    let first = sync_all(&office, remote.as_ref()).unwrap();
+    assert_eq!(first["adopted_parameters"], false);
+    assert_eq!(remote.parameters.lock().unwrap()["device_id"], office.device_id().unwrap());
+    // The other desktop offers its run, gets the owner's set back and switches to it.
+    let second = sync_all(&home, remote.as_ref()).unwrap();
+    assert_eq!(second["adopted_parameters"], true);
+    assert!(second["message"].as_str().unwrap().contains("已改用主设备优化的 FSRS 参数"));
+    assert_eq!(first_weight(&home), 0.3);
+    assert_eq!(home.config_version(), office.config_version());
+    // The phone never offers anything and follows too.
+    assert_eq!(sync_all(phone.store(), remote.as_ref()).unwrap()["adopted_parameters"], true);
+    assert_eq!(phone.store().config_version(), office.config_version());
+    assert_eq!(remote.offers.lock().unwrap().len(), 2);
+    assert_eq!(sync_all(&home, remote.as_ref()).unwrap()["adopted_parameters"], false, "already following");
+
+    // Only the owner optimizes; the follower does not even count its reviews.
+    let config = OptimizationConfig::default();
+    let never = |_: &[_], _: [f64; 21]| -> Result<Value, String> { panic!("followers do not train") };
+    assert!(home.check_optimization(&config, &never).unwrap().is_none());
+    assert_eq!(last_checked(&home_env), None);
+    assert!(office.check_optimization(&config, &never).unwrap().is_none(), "below the review threshold");
+    assert!(last_checked(&office_env).is_some());
+    let status = |store: &Store| store.optimization_status(&config).unwrap()["parameters"].clone();
+    assert_eq!((status(&office)["source"].as_str(), status(&office)["follows"].as_bool()), (Some("local"), Some(false)));
+    assert_eq!((status(&home)["source"].as_str(), status(&home)["follows"].as_bool()), (Some("shared"), Some(true)));
+    assert_eq!(status(&home)["adopted_at"], status(&office)["adopted_at"]);
+
+    // Restarts keep following instead of returning to the dropped local run.
+    assert_eq!(first_weight(&home_env.reopen()), 0.3);
+    assert_eq!(first_weight(&phone.reopen()), 0.3);
+}
+
+#[test]
+fn the_owners_next_run_reaches_the_followers_and_answers_replay_alike() {
+    let remote = server(500);
+    let (office_env, phone) = (device(), device());
+    let office = accept(&office_env, 0.3);
+    phone.store().set_optimizes(false);
+    sync_all(&office, remote.as_ref()).unwrap();
+    sync_all(phone.store(), remote.as_ref()).unwrap();
+    office_env.advance(TimeDelta::days(30));
+    let office = accept(&office_env, 0.35);
+    sync_all(&office, remote.as_ref()).unwrap();
+    assert_eq!(sync_all(phone.store(), remote.as_ref()).unwrap()["adopted_parameters"], true);
+    assert_eq!(first_weight(phone.store()), 0.35);
+
+    // Answers from both devices replay to the same schedule with the shared parameters.
+    phone.set(office_env.now() + TimeDelta::hours(1));
+    phone.review("apple", "apple");
+    sync_all(phone.store(), remote.as_ref()).unwrap();
+    sync_all(&office, remote.as_ref()).unwrap();
+    assert_eq!(card(&office_env, "apple"), card(&phone, "apple"));
+}
+
+#[test]
+fn a_desktop_takes_over_from_a_silent_owner() {
+    let remote = server(500);
+    let (office_env, home_env) = (device(), device());
+    let (office, home) = (accept(&office_env, 0.3), home_env.reopen());
+    sync_all(&office, remote.as_ref()).unwrap();
+    sync_all(&home, remote.as_ref()).unwrap();
+    assert!(home.follows_shared_parameters().unwrap());
+    // A follower keeps offering the shared set, so it takes over once the owner is gone.
+    *remote.owner_silent.lock().unwrap() = true;
+    assert_eq!(sync_all(&home, remote.as_ref()).unwrap()["adopted_parameters"], false);
+    assert_eq!(remote.parameters.lock().unwrap()["device_id"], home.device_id().unwrap());
+    assert!(!home.follows_shared_parameters().unwrap());
+    assert_eq!(first_weight(&home), 0.3, "the set in force stays the same");
+    assert_eq!(first_weight(&home_env.reopen()), 0.3);
+    assert_eq!(sync_all(&office, remote.as_ref()).unwrap()["adopted_parameters"], false, "same values");
+    assert!(office.follows_shared_parameters().unwrap());
+}
+
+#[test]
+fn a_desktop_without_its_own_run_never_claims_the_parameters() {
+    let remote = server(500);
+    let fresh = device();
+    sync_all(fresh.store(), remote.as_ref()).unwrap();
+    assert!(remote.offers.lock().unwrap().is_empty());
+    assert!(remote.parameters.lock().unwrap().is_null());
+    assert_eq!(fresh.store().optimization_status(&OptimizationConfig::default()).unwrap()["parameters"]["source"], "default");
+}
+
+#[test]
+fn invalid_shared_parameters_are_rejected_without_changes() {
+    let remote = server(500);
+    let phone = device();
+    let before = phone.store().config_version();
+    let mut out_of_bounds = DEFAULT_PARAMETERS.to_vec();
+    out_of_bounds[0] = 1e9;
+    for shared in [json!({"device_id": "office", "parameters": [0.3], "adopted_at": "2026-10-01T00:00:00.000000Z"}),
+                   json!({"device_id": "office", "parameters": out_of_bounds, "adopted_at": "2026-10-01T00:00:00.000000Z"}),
+                   json!({"device_id": "", "parameters": DEFAULT_PARAMETERS.to_vec(), "adopted_at": "2026-10-01T00:00:00.000000Z"})] {
+        *remote.parameters.lock().unwrap() = shared;
+        assert!(sync_all(phone.store(), remote.as_ref()).is_err());
+        assert_eq!(phone.store().config_version(), before);
+        assert!(!phone.store().follows_shared_parameters().unwrap());
+    }
 }

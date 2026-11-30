@@ -46,11 +46,12 @@ SMOKE_WORDS = [word(i, text, senses) for i, (text, senses) in enumerate([
 
 
 class MockServer:
-    """The two calls of the sync server (`server/`): the vocabulary snapshot and the answer log."""
+    """The sync server (`server/`): the vocabulary snapshot, the answer log and the owner's FSRS parameters."""
 
     def __init__(self, words: list[dict], log: list[dict] | None = None):
         self.words = list(words)
         self.log = list(log or [])
+        self.parameters = None
         mock = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -63,15 +64,22 @@ class MockServer:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if self.path == '/api/parameters':
+                    return self.reply(mock.parameters)
                 if self.path != '/api/vocab':
                     return self.reply({}, 404)
                 self.reply({'format': 1, 'words': mock.words, 'sync_history': [],
                             'last_anki_sync_at': '2026-01-01T00:00:00.000000Z'})
 
             def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.path == '/api/parameters':
+                    # The first device to publish owns the set (see server/backend/ledger.py).
+                    if mock.parameters is None or mock.parameters['device_id'] == request['device_id']:
+                        mock.parameters = request
+                    return self.reply(mock.parameters)
                 if self.path != '/api/sync':
                     return self.reply({}, 404)
-                request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 known = {row['attempt_id'] for row in mock.log}
                 fresh = [item for item in request['attempts'] if item['attempt_id'] not in known]
                 mock.log.extend(fresh)

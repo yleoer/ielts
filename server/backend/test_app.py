@@ -207,6 +207,45 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/sync", data="nope", content_type="text/plain").status_code, 400)
         self.assertEqual(self.sync()["attempts"], [])
 
+    def publish(self, device, value=0.5, adopted="2026-11-01T08:00:00+08:00"):
+        response = self.client.post("/api/parameters", json={"device_id": device, "parameters": [value] * 21, "adopted_at": adopted})
+        self.assertEqual(response.status_code, 200, response.json)
+        return response.json["data"]
+
+    def test_the_first_publishing_desktop_owns_the_parameters(self):
+        self.assertIsNone(self.client.get("/api/parameters").json["data"])
+        owner = self.publish("office")
+        self.assertEqual(owner, {"device_id": "office", "parameters": [0.5] * 21, "adopted_at": "2026-11-01T00:00:00.000000Z"})
+        # Another desktop gets the owner's set back and changes nothing.
+        self.assertEqual(self.publish("home", 0.7), owner)
+        self.assertEqual(self.client.get("/api/parameters").json["data"], owner)
+        # The owner replaces its own set after the next accepted run.
+        newer = self.publish("office", 0.6, "2026-12-01T08:00:00+08:00")
+        self.assertEqual((newer["parameters"][0], newer["adopted_at"]), (0.6, "2026-12-01T00:00:00.000000Z"))
+        restarted = create_app(make_config(self.root, str(self.collection)), start_background_tasks=False)
+        self.addCleanup(restarted.extensions["cijian_state"].close)
+        self.assertEqual(restarted.test_client().get("/api/parameters").json["data"], newer)
+
+    def test_a_silent_owner_is_replaced_by_the_next_desktop(self):
+        import ledger
+        self.publish("office")
+        with closing(sqlite3.connect(self.state.config.db_path)) as db:
+            db.execute("UPDATE fsrs_parameters SET published_at=?",
+                       (ledger.time_text(ledger.datetime.now(ledger.timezone.utc) - ledger.OWNER_TIMEOUT - ledger.timedelta(minutes=1)),))
+            db.commit()
+        self.assertEqual(self.publish("home", 0.7)["device_id"], "home")
+        self.assertEqual(self.publish("office")["device_id"], "home")
+
+    def test_invalid_parameters_are_rejected(self):
+        valid = {"device_id": "office", "parameters": [0.5] * 21, "adopted_at": "2026-11-01T00:00:00Z"}
+        for changes in ({"device_id": ""}, {"parameters": [0.5] * 20}, {"parameters": [0.5] * 20 + [True]},
+                        {"parameters": [0.5] * 20 + [float("nan")]}, {"parameters": "0.5"},
+                        {"adopted_at": "2026-11-01T00:00:00"}, {"adopted_at": "soon"}):
+            response = self.client.post("/api/parameters", json={**valid, **changes})
+            self.assertEqual(response.status_code, 400, changes)
+        self.assertEqual(self.client.post("/api/parameters", data="nope", content_type="text/plain").status_code, 400)
+        self.assertIsNone(self.client.get("/api/parameters").json["data"])
+
 
 if __name__ == "__main__":
     unittest.main()

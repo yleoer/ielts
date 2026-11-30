@@ -92,6 +92,15 @@ for expected in (1, 0):
     assert data["accepted"] == expected and [row["attempt_id"] for row in data["attempts"]] == ["image-check"], data
 print("PASS /api/sync", flush=True)
 
+with urlopen(base + "/api/parameters", timeout=5) as response:
+    assert json.load(response)["data"] is None
+for device, owner in (("office", "office"), ("home", "office")):
+    body = json.dumps({"device_id": device, "parameters": [0.5] * 21, "adopted_at": "2026-01-01T00:00:00Z"}).encode()
+    request = Request(base + "/api/parameters", data=body, headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=5) as response:
+        assert json.load(response)["data"]["device_id"] == owner
+print("PASS /api/parameters keeps the first desktop as the owner", flush=True)
+
 for path in ("/", "/stats.html", "/api/stats/overview"):
     try:
         urlopen(base + path, timeout=5)

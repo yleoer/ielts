@@ -1,8 +1,9 @@
 """Minimal sync server for the 词间 desktop app.
 
-Only three jobs remain on the server:
+Only these jobs remain on the server:
 - read the Anki collection and serve the vocabulary snapshot (`GET /api/vocab`);
 - keep the append-only answer log that clients merge (`POST /api/sync`);
+- keep the FSRS parameters of the one desktop that optimizes them (`/api/parameters`);
 - scan Anki hourly and publish vocabulary snapshots with shared addition history.
 Scheduling, statistics, pages and media all live in the desktop client.
 """
@@ -114,6 +115,14 @@ def create_app(config: Config | None = None, *, start_background_tasks: bool = T
     @app.route("/api/sync", methods=["POST"])
     def sync():
         return jsonify(success=True, data=state.ledger.sync(request.get_json(silent=True)))
+
+    @app.route("/api/parameters")
+    def parameters():
+        return jsonify(success=True, data=state.ledger.parameters())
+
+    @app.route("/api/parameters", methods=["POST"])
+    def publish_parameters():
+        return jsonify(success=True, data=state.ledger.publish_parameters(request.get_json(silent=True)))
 
     @app.errorhandler(ValueError)
     def invalid_request(error):

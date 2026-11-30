@@ -1,6 +1,6 @@
 # 同步服务概览
 
-`server/backend` 是桌面端“词间”的精简同步服务（Python 3.12+、Flask、SQLite）。它只读读取 Anki `collection.anki2` 提供词库，保存多设备共享的只追加作答日志，并定时从 anki-sync-server 复制数据库。判题、FSRS 调度、统计、参数优化、页面和插图都在桌面端，见 [桌面端设计](../desktop/DESIGN.md)。
+`server/backend` 是“词间”（Windows 与 Android）的精简同步服务（Python 3.12+、Flask、SQLite）。它只读读取 Anki `collection.anki2` 提供词库，保存多设备共享的只追加作答日志和主设备的 FSRS 参数，并定时从 anki-sync-server 复制数据库。判题、FSRS 调度、统计、参数优化、页面和插图都在桌面端，见 [桌面端设计](../desktop/DESIGN.md)。
 
 ## 模块
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | `app.py` | 路由、错误处理、后台复制并检查 Anki 数据库、Waitress 启动入口 |
 | `anki.py` | 只读解析 Word Atlas 22 字段笔记，生成词库快照 |
-| `ledger.py` | 作答日志表、上传校验、去重与分页 |
+| `ledger.py` | 作答日志表、上传校验、去重与分页；主设备的 FSRS 参数 |
 | `vocabulary.py` | 持久化最近成功词库快照、已发现的已学 SourceId 和新增词批次 |
 | `auth.py` | Bearer 访问令牌 |
 | `sync.py` | 选择并复制最新的 `collection.anki2` 及 SQLite 附属文件 |
@@ -25,6 +25,8 @@
 | `GET /api/health` | 公开健康检查，返回 `status: ok` |
 | `GET /api/vocab` | 最近成功检查的完整词库快照、最近 50 批新增历史；尚无快照时返回 503 |
 | `POST /api/sync` | 上传作答并按游标读取作答日志 |
+| `GET /api/parameters` | 主设备的 FSRS 参数，尚无时为 `null` |
+| `POST /api/parameters` | 电脑提交自己的参数；只有主设备的会保存，返回现用的一组 |
 
 其他路径（包括原 `/`、`/stats.html`、`/api/stats/*`、`/api/media/*`）返回 404。
 
@@ -54,7 +56,13 @@
 
 任一条无效时返回 400，整批不写入。有效作答写入只追加的 `attempts` 表，按 `attempt_id` 去重，先到的一份生效。响应为 `{"accepted","duplicates","attempts","next_cursor","more"}`：`attempts` 是 `cursor` 之后最多 500 条日志（含本次上传的作答），`next_cursor` 为本页最后一行的服务端行号（递增、可能不连续），`more` 表示还有后续页。客户端循环请求直到 `more` 为假。
 
-服务端不调度卡片；桌面端合并后按 `reviewed_at, attempt_id` 重放受影响词条。
+服务端不调度卡片；客户端合并后按 `reviewed_at, attempt_id` 重放受影响词条。
+
+### FSRS 参数
+
+参数只由一台电脑（主设备）优化，其他电脑和手机使用它的参数，各设备重放同一份日志才得到相同计划，规则见 [多设备参数](../desktop/SRS-PLAN.md#多设备参数同主设备一致)。`fsrs_parameters` 只有一行：主设备的 `device_id`、21 个权重、启用时间 `adopted_at`，以及最近一次提交时间。
+
+`POST /api/parameters` 请求体为 `{"device_id", "parameters": [21 个有限数], "adopted_at"}`。尚无主设备、提交者就是主设备，或主设备已超过 30 天没有提交时保存（提交者成为主设备），否则不改动；都返回现用的一组 `{"device_id","parameters","adopted_at"}`，与 `GET /api/parameters` 相同。格式错误返回 400。服务端不校验权重范围，客户端采用前用 FSRS 的上下限检查，超出范围时本次同步报错、参数不变。
 
 ## 访问令牌
 

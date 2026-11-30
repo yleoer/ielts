@@ -1,7 +1,8 @@
 //! Sync server client: vocabulary snapshot and the shared answer log.
 //!
-//! The server (`server/backend`) only stores answers; every device
-//! replays the merged log with FSRS (see [`crate::sync`]).
+//! The server (`server/backend`) only stores answers and the FSRS parameters of the
+//! one desktop that optimizes them; every device replays the merged log with FSRS
+//! (see [`crate::sync`]).
 
 use std::path::Path;
 use std::time::Duration;
@@ -60,10 +61,16 @@ impl ServerConfig {
     }
 }
 
-/// The two server calls, abstracted so tests can use an in-memory server.
+/// The server calls, abstracted so tests can use an in-memory server.
 pub trait Remote: Send + Sync {
     fn vocab(&self) -> Result<Value, String>;
     fn sync(&self, request: &Value) -> Result<Value, String>;
+    /// The shared FSRS parameters (`null` before any desktop published a set). With `offer`,
+    /// publishes this device's set first; the server keeps it only from the owner.
+    fn parameters(&self, offer: Option<&Value>) -> Result<Value, String> {
+        let _ = offer;
+        Ok(Value::Null)
+    }
     /// Shown in the sync dialog.
     fn label(&self) -> String {
         "同步服务器".into()
@@ -123,9 +130,24 @@ impl Remote for HttpRemote {
         let auth = format!("Bearer {}", self.config.token);
         self.read(self.agent.post(&self.url("/api/sync")).header("Authorization", &auth).send_json(request))
     }
+
+    fn parameters(&self, offer: Option<&Value>) -> Result<Value, String> {
+        let auth = format!("Bearer {}", self.config.token);
+        let url = self.url("/api/parameters");
+        let response = match offer {
+            Some(offer) => self.agent.post(&url).header("Authorization", &auth).send_json(offer),
+            None => self.agent.get(&url).header("Authorization", &auth).call(),
+        };
+        // A server deployed before parameter sharing has no such route: nothing is shared yet,
+        // and the answer log must still sync.
+        if response.as_ref().is_ok_and(|r| r.status() == 404) {
+            return Ok(Value::Null);
+        }
+        self.read(response)
+    }
 }
 
-/// Full sync: refresh the vocabulary, then exchange the answer log.
+/// Full sync: refresh the vocabulary and the shared FSRS parameters, then exchange the answer log.
 /// Network calls run without holding the store lock, so practice continues.
 pub fn sync_all(store: &Store, remote: &dyn Remote) -> ApiResult<Value> {
     sync(store, remote, true)
@@ -141,9 +163,15 @@ fn sync(store: &Store, remote: &dyn Remote, vocabulary: bool) -> ApiResult<Value
     let failed = |e: String| ApiError::BadRequest(e);
     // Manual and background syncs must not interleave their cursor updates.
     let _running = store.sync_running.try_lock().map_err(|_| failed("正在同步，请稍候".into()))?;
+    let mut adopted = false;
     if vocabulary {
         let snapshot = remote.vocab().map_err(failed)?;
         store.import_server_vocabulary(&snapshot)?;
+        // Before merging, so answers from other devices are replayed with the owner's parameters.
+        let shared = remote.parameters(store.parameter_offer()?.as_ref()).map_err(failed)?;
+        if !shared.is_null() {
+            adopted = store.apply_shared_parameters(&shared)?;
+        }
     }
     let device_id = store.device_id()?;
     let mut cursor = store.sync_cursor()?;
@@ -163,7 +191,61 @@ fn sync(store: &Store, remote: &dyn Remote, vocabulary: bool) -> ApiResult<Value
         }
     }
     let log = format!("上传 {uploaded} 条作答，合并其他设备 {merged} 条");
-    let message = if vocabulary { format!("词库已更新；{log}") } else { log };
+    let mut message = if vocabulary { format!("词库已更新；{log}") } else { log };
+    if adopted {
+        message.push_str("；已改用主设备优化的 FSRS 参数");
+    }
     Ok(json!({"success": true, "message": message,
-              "uploaded_attempts": uploaded, "merged_attempts": merged}))
+              "uploaded_attempts": uploaded, "merged_attempts": merged, "adopted_parameters": adopted}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    /// Answers each request with the next canned `(status, body)` and records the request lines.
+    fn server(replies: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            replies.into_iter().map(|(status, body)| {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() { break; }
+                    if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
+                }
+                reader.by_ref().take(length).read_to_end(&mut vec![]).unwrap();
+                write!(reader.get_mut(), "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                       body.len()).unwrap();
+                line.trim().to_string()
+            }).collect()
+        });
+        (url, handle)
+    }
+
+    #[test]
+    fn a_server_without_the_parameters_route_shares_nothing() {
+        let (url, handle) = server(vec![(404, r#"{"success": false, "error": "not found"}"#), (404, r#"{"success": false, "error": "not found"}"#)]);
+        let remote = HttpRemote::new(ServerConfig::new(&url, "token").unwrap());
+        assert_eq!(remote.parameters(None), Ok(Value::Null));
+        assert_eq!(remote.parameters(Some(&json!({"device_id": "office"}))), Ok(Value::Null));
+        assert_eq!(handle.join().unwrap(), ["GET /api/parameters HTTP/1.1", "POST /api/parameters HTTP/1.1"]);
+    }
+
+    #[test]
+    fn other_parameter_errors_still_fail() {
+        let (url, handle) = server(vec![(401, r#"{"success": false, "error": "unauthorized"}"#), (200, r#"{"success": true, "data": null}"#)]);
+        let remote = HttpRemote::new(ServerConfig::new(&url, "token").unwrap());
+        assert_eq!(remote.parameters(None), Err("访问令牌无效，请检查同步设置".into()));
+        assert_eq!(remote.parameters(None), Ok(Value::Null));
+        handle.join().unwrap();
+    }
 }

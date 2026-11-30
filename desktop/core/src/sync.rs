@@ -22,11 +22,11 @@ CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS synced_attempts (attempt_id TEXT PRIMARY KEY);
 "#;
 
-fn state(db: &Connection, key: &str) -> ApiResult<Option<String>> {
+pub(crate) fn state(db: &Connection, key: &str) -> ApiResult<Option<String>> {
     Ok(db.query_row("SELECT value FROM sync_state WHERE key=?", [key], |r| r.get(0)).optional()?)
 }
 
-fn set_state(db: &Connection, key: &str, value: &str) -> ApiResult<()> {
+pub(crate) fn set_state(db: &Connection, key: &str, value: &str) -> ApiResult<()> {
     db.execute("INSERT INTO sync_state VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, value])?;
     Ok(())
 }

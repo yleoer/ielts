@@ -6,7 +6,8 @@ description = "词间桌面端核心：判题、FSRS 调度（与 py-fsrs 6.3.2 
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
-fsrs = "6"
+# Parameter training only; the phone follows the parameters published by a desktop.
+fsrs = { version = "6", optional = true }
 rand = "0.9"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -15,6 +16,10 @@ sha2 = "0.10"
 ureq = { version = "3", features = ["json"] }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[features]
+default = ["optimizer"]
+optimizer = ["dep:fsrs"]
 
 [dev-dependencies]
 tempfile = "3"
