@@ -20,7 +20,7 @@
 ## 结构
 
 - **壳**：`desktop/app` 同时是桌面程序和 Android 库（`src/lib.rs` 的 `run()`，`#[cfg_attr(mobile, tauri::mobile_entry_point)]`）。协议处理、`open_app`、同步线程两端共用；托盘、自启动、单实例、updater 只在 `cfg(desktop)` 编译，`src/mobile.rs` 只在 Android 编译（提醒、生命周期、通知权限、更新检查）。权限分两份：`capabilities/main-window.json`（桌面）与 `mobile.json`（Android）。
-- **接口**：Android WebView 拦截自定义协议时拿不到请求体（wry 把 Android 上的请求体置空），提交作答、保存服务器等 POST 都会变成空请求。所以 Android 页面在 `frontend/src/mobile.js` 里把 axios 的 adapter 换成 Tauri `invoke('api', …)`：方法、相对 URL 和请求体经 IPC 交给同一个 `App::handle`，返回状态码与 JSON 文本，再由 axios 照常解析；状态码不在 2xx 时抛出与网络请求相同的 `AxiosError`，页面的错误处理不变。二进制请求体（资源包分块）用 base64 传。插图与音频仍按 URL 直接加载（GET 不需要请求体）。`api` 命令也注册在桌面端，但桌面页面不用它。
+- **接口**：Android WebView 拦截自定义协议时拿不到请求体（wry 把 Android 上的请求体置空），提交作答、保存服务器等 POST 都会变成空请求。所以 Android 页面在 `frontend/src/mobile.js` 里把 axios 的 adapter 换成 Tauri `invoke('api', …)`：方法、相对 URL 和请求体经 IPC 交给同一个 `App::handle`，返回状态码与 JSON 文本，再由 axios 照常解析；状态码不在 2xx 时抛出与网络请求相同的 `AxiosError`，页面的错误处理不变。二进制请求体（资源包分块）用 base64 传。读音仍按 URL 直接加载（GET 不需要请求体）。`api` 命令也注册在桌面端，但桌面页面不用它。
 - **页面**：`scripts/build_frontend.py --platform android` 渲染 Android 版：`<html data-platform="android">`、手机顶栏、软键盘、`mobile.js`、`keyboard.js`，去掉 `window-controls.js`、“启动与窗口”设置。Tauri 构建 APK 时给构建钩子设置 `TAURI_ENV_PLATFORM=android`，`scripts/prepare.mjs` 据此传入参数。JS 用 `workspaceControls.android` 判断平台；样式写在 `style.css` 末尾的 `[data-platform="android"]` 下。
 - **工程**：`desktop/app/gen/android` 由 `tauri android init` 生成后提交，改动有：应用名“词间”、只竖屏、`windowSoftInputMode="stateAlwaysHidden|adjustResize"`（否则回到前台时 Android 会给聚焦的答案框自动弹出系统键盘，`inputmode="none"` 拦不住；点服务器地址等普通输入框仍会弹出）、去掉 Android TV 入口、浅色主题、`MainActivity` 按系统栏与刘海的 inset 给页面留白（targetSdk 35 起强制全屏绘制，状态栏和手势条显示窗口底色）、启动器图标（由 `app/icons/icon.png` 生成，自适应图标底色取图标纸色）、版本号从 `desktop/Cargo.toml` 读取、release 签名读取不提交的 `keystore.properties`。重新生成工程时要保留这些改动。
 
@@ -39,7 +39,7 @@
 ## 数据
 
 - 数据保存在应用私有目录（`/data/data/com.yleoer.cijian/`）：`cijian.db`、`server.json`、`media/`。卸载应用会一起删除。
-- 资源包：先用浏览器从 GitHub Releases 下载 ZIP，再在“设置 → 插图与音频”选择。页面用系统文件选择器读取文件，按块经 `api` 命令（base64）写入，安装规则与桌面相同；模拟器上 300MB 的资源包约 70 秒导入完成。
+- 资源包：先用浏览器从 GitHub Releases 下载 ZIP，再在“设置 → 读音”选择。页面用系统文件选择器读取文件，按块经 `api` 命令（base64）写入，安装规则与桌面相同；模拟器上 114MB 的读音包约 10 秒传完（带插图的旧包 300MB 约 70 秒）。
 - 同步服务器地址必须能从手机访问；Rust 直接建立连接，不受 Android 明文 HTTP 限制，HTTPS 证书用 webpki-roots 校验，不依赖系统证书库。
 
 ## 构建

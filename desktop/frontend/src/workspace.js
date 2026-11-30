@@ -51,8 +51,9 @@ const workspaceControls = {
         resourceSummaryText() {
             const status = this.resources.status;
             if (!status?.installed) return '';
-            const illustrations = status.counts.kinds.illustration;
-            return `已安装 ${illustrations.toLocaleString()} 张插图、${(status.counts.files - illustrations).toLocaleString()} 段音频 · `
+            // Packs from before 2026.11.30 also carry illustrations, which no page shows any more.
+            const pronunciations = status.counts.files - (status.counts.kinds.illustration || 0);
+            return `已安装 ${pronunciations.toLocaleString()} 段读音 · `
                 + (status.version ? `版本 ${status.version}` : '未标注版本');
         },
         resourceProgressText() {

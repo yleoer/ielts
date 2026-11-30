@@ -12,7 +12,7 @@ English README: [README.md](README.md)
 | --- | --- |
 | [`desktop/`](desktop/README.md) | “词间”（Tauri 2 + Rust + Vue）的 Windows 与 Android 应用：拼写练习、FSRS 调度、学习统计，本仓库的主体 |
 | [`server/`](server/README.md) | 同步服务（Flask + SQLite）：从 Anki 读取 Word Atlas 词库快照，汇总各台设备的作答日志，保存主设备的 FSRS 参数 |
-| `deck/` | Word Atlas Anki 牌组生成器、词条修订表和桌面资源包导出；牌组已稳定，很少改动 |
+| `deck/` | Word Atlas Anki 牌组生成器、词条修订表和应用读音资源包导出；牌组已稳定，很少改动 |
 | [`docs/`](docs/README.md) | 设计、测试、部署与牌组文档 |
 
 ## 桌面端
@@ -33,7 +33,7 @@ English README: [README.md](README.md)
 
 ## 牌组
 
-`deck/` 用本地 [Word Atlas](https://github.com/designfuchen/word-atlas) 词库与 `genanki` 生成 7,298 词的 Anki 牌组（每词一张英→汉卡，带插画与英美发音），并导出桌面端的插图与读音资源包。见 [Word Atlas 牌组](docs/deck/word-atlas.md) 和 [本地修订表](deck/data/word-atlas-revisions/README.md)。
+`deck/` 用本地 [Word Atlas](https://github.com/designfuchen/word-atlas) 词库与 `genanki` 生成 7,298 词的 Anki 牌组（每词一张英→汉卡，带插画与英美发音），并导出 Windows 与 Android 应用的读音资源包。见 [Word Atlas 牌组](docs/deck/word-atlas.md) 和 [本地修订表](deck/data/word-atlas-revisions/README.md)。
 
 ## 文档
 

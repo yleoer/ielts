@@ -224,11 +224,12 @@ test('settings load resources without reading the server and pause practice unti
 
 test('settings show the installed resource version, or mark a package built before versioning', () => {
     const h = harness();
-    const counts = { files: 21890, kinds: { illustration: 7298 } };
-    h.app.resources.status = { installed: true, counts, version: '2026.11.19' };
-    assert.equal(h.app.resourceSummaryText, `已安装 ${(7298).toLocaleString()} 张插图、${(14592).toLocaleString()} 段音频 · 版本 2026.11.19`);
-    h.app.resources.status = { installed: true, counts, version: null };
-    assert.match(h.app.resourceSummaryText, / · 未标注版本$/);
+    const counts = { files: 14592, kinds: { illustration: 0, audio_uk: 7294, audio_us: 7298 } };
+    h.app.resources.status = { installed: true, counts, version: '2026.11.30' };
+    assert.equal(h.app.resourceSummaryText, `已安装 ${(14592).toLocaleString()} 段读音 · 版本 2026.11.30`);
+    // Older packs also carry illustrations; only the pronunciations are counted.
+    h.app.resources.status = { installed: true, counts: { files: 21890, kinds: { illustration: 7298 } }, version: null };
+    assert.equal(h.app.resourceSummaryText, `已安装 ${(14592).toLocaleString()} 段读音 · 未标注版本`);
 });
 
 test('autostart reads system state and saves each toggle independently of the server', async () => {

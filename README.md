@@ -12,7 +12,7 @@ Read the Chinese meaning, type the English word. 词间 is a Windows desktop app
 | --- | --- |
 | [`desktop/`](desktop/README.md) | The 词间 app for Windows and Android (Tauri 2 + Rust + Vue): spelling practice, FSRS scheduling, learning statistics. The main project. |
 | [`server/`](server/README.md) | Sync server (Flask + SQLite): serves the Word Atlas snapshot read from Anki, merges the answer log of every device and keeps the owner desktop's FSRS parameters. |
-| `deck/` | Word Atlas Anki deck generator, entry revisions and the desktop media pack export. The deck is stable and rarely changes. |
+| `deck/` | Word Atlas Anki deck generator, entry revisions and the export of the app's pronunciation pack. The deck is stable and rarely changes. |
 | [`docs/`](docs/README.md) | Design, testing, deployment and deck notes (in Chinese). |
 
 ## Desktop App
@@ -33,4 +33,4 @@ Installers and the APK are published on GitHub Releases. See [desktop/README.md]
 
 ## Deck
 
-`deck/` builds the 7,298-word Anki deck from a local [Word Atlas](https://github.com/designfuchen/word-atlas) checkout with `genanki` (one English-to-Chinese card per word, with illustrations and UK/US audio) and exports the desktop media pack. See [Word Atlas deck](docs/deck/word-atlas.md).
+`deck/` builds the 7,298-word Anki deck from a local [Word Atlas](https://github.com/designfuchen/word-atlas) checkout with `genanki` (one English-to-Chinese card per word, with illustrations and UK/US audio) and exports the pronunciation pack for the apps. See [Word Atlas deck](docs/deck/word-atlas.md).
