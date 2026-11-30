@@ -1,7 +1,9 @@
-// Drive the running desktop WebView over CDP (WebView2 remote debugging).
+// Drive the running WebView over CDP: WebView2 remote debugging on Windows, or the Android
+// WebView forwarded with adb (see e2e/android.py).
 //   node desktop/scripts/cdp.mjs eval "<js expression>"
 //   node desktop/scripts/cdp.mjs shot out.png
-// Requires the app to be started with CIJIAN_DEVTOOLS_PORT=9333.
+//   node desktop/scripts/cdp.mjs touch <x>,<y>      (a tap at CSS pixels, as a real touch)
+// Requires the app to be started with CIJIAN_DEVTOOLS_PORT=9333 (or CDP_PORT set to the forwarded port).
 import { writeFileSync } from 'node:fs';
 
 const port = process.env.CDP_PORT || 9333;
@@ -28,5 +30,10 @@ if (command === 'eval') {
     const { result } = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(arg, Buffer.from(result.data, 'base64'));
     console.log(`wrote ${arg}`);
+} else if (command === 'touch') {
+    const [x, y] = arg.split(',').map(Number);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    console.log('null');
 }
 ws.close();

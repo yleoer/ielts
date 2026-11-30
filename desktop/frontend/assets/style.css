@@ -419,3 +419,55 @@ progress::-moz-progress-bar { background: var(--accent); }
     .practice-sheet { padding-top: 16px; padding-bottom: 8px; }
     .answer-area { margin-top: 20px; }
 }
+/* Android: one column under a top bar, no window card; practice keeps the spelling keyboard at the bottom.
+   Insets keep content clear of the status bar and the gesture bar when the app draws edge to edge. */
+[data-platform="android"] .app-shell { grid-template: "titlebar" auto "main" minmax(0, 1fr) "keyboard" auto / minmax(0, 1fr); padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); background: var(--paper); }
+[data-platform="android"] .workspace-main { margin: 0; border: 0; border-radius: 0; scrollbar-gutter: auto; padding-bottom: env(safe-area-inset-bottom, 0px); }
+[data-platform="android"] .practice-workspace { padding: 12px 16px 16px; }
+[data-platform="android"] .stats-workspace { padding: 16px 16px 32px; }
+[data-platform="android"] .practice-sheet { padding-top: 12px; }
+[data-platform="android"] .practice-meaning { font-size: 22px; }
+[data-platform="android"] .practice-meaning.is-secondary { font-size: 15px; }
+[data-platform="android"] .practice-meanings { min-height: calc(22px * 1.55 + 14px + 2 * 15px * 1.7 + 8px); }
+[data-platform="android"] .answer-area { margin-top: 20px; }
+[data-platform="android"] .answer-input { height: 52px; font-size: 22px; caret-color: var(--accent); }
+[data-platform="android"] .answer-audio { flex-basis: 52px; }
+[data-platform="android"] .session-progress { gap: 12px; }
+[data-platform="android"] .practice-exit { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+[data-platform="android"] .button { min-height: 44px; }
+[data-platform="android"] .empty-state { padding: 40px 8px; }
+[data-platform="android"] .metrics-strip > div { padding: 12px 14px; }
+[data-platform="android"] .metrics-strip dd { font-size: 23px; }
+[data-platform="android"] .topic-progress-list { grid-template-columns: 1fr; }
+[data-platform="android"] .dialog-backdrop { align-items: stretch; padding: calc(8px + env(safe-area-inset-top, 0px)) 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+[data-platform="android"] .dialog-panel, [data-platform="android"] .detail-dialog { width: 100%; height: auto; max-height: 100%; }
+[data-platform="android"] .detail-dialog { height: 100%; }
+[data-platform="android"] .dialog-header { padding: 12px 8px 4px 20px; }
+[data-platform="android"] .dialog-body { padding: 12px 20px 20px; }
+[data-platform="android"] .icon-button { width: 44px; height: 44px; }
+[data-platform="android"] .sync-metrics { grid-template-columns: 1fr 1fr; }
+[data-platform="android"] .sync-metrics > div:first-child { grid-column: 1 / -1; }
+.mobile-bar { grid-area: titlebar; display: flex; align-items: center; gap: 10px; min-width: 0; height: 52px; padding: 0 4px 0 12px; user-select: none; -webkit-user-select: none; }
+.mobile-tabs { display: inline-flex; flex-shrink: 0; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--active); }
+.mobile-tab { padding: 5px 14px; border-radius: 6px; color: var(--secondary); font-weight: 500; line-height: 24px; text-decoration: none; }
+.mobile-tab.is-active { color: var(--ink); background: var(--paper); }
+.mobile-note { flex: 1; min-width: 0; overflow: hidden; color: var(--secondary); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.mobile-actions { display: flex; flex-shrink: 0; margin-left: auto; }
+.mobile-sync.is-syncing .icon { animation: syncSpin 1s linear infinite; }
+.mobile-actions .update-dot { top: 10px; right: 10px; margin-top: 0; }
+/* Spelling keyboard: ten equal columns; row two is centred, so it sits half a key in like a phone keyboard. */
+.soft-keyboard { grid-area: keyboard; display: grid; gap: 8px; padding: 8px 3px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--soft); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.keyboard-row { display: flex; justify-content: center; gap: 5px; }
+.key { position: relative; flex: 0 0 calc((100% - 45px) / 10); display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0; border: 0; border-radius: 6px; color: var(--ink); background: var(--paper); box-shadow: 0 1px 0 rgba(45, 62, 53, .16); font: 400 22px/1 Consolas, "SFMono-Regular", "Roboto Mono", monospace; cursor: default; }
+.key-function { background: var(--soft-hover); }
+.key-wide { flex-basis: calc((100% - 45px) / 10 * 1.5 + 2.5px); }
+.key-space { flex: 1 1 auto; color: var(--secondary); }
+.key-space, .key-action { font: 500 15px/1 "Segoe UI", "PingFang SC", sans-serif; }
+.key-action { flex-basis: calc((100% - 45px) / 10 * 2 + 5px); }
+.key-enter { color: #fff; background: var(--accent); }
+.key .icon { width: 24px; height: 24px; }
+.key:disabled { opacity: .45; }
+.key.is-pressed { background: var(--track); }
+.key-enter.is-pressed { background: var(--accent-hover); }
+/* The letter under the finger appears above it, where the finger does not cover it. */
+.key[data-key].is-pressed:not(.key-function):not(.key-action):not(.key-space)::after { content: attr(data-key); position: absolute; left: 50%; bottom: calc(100% + 6px); z-index: 2; display: flex; align-items: center; justify-content: center; width: 52px; height: 56px; margin-left: -26px; border-radius: 8px; color: var(--ink); background: var(--paper); box-shadow: var(--shadow-pop); font-size: 28px; pointer-events: none; }

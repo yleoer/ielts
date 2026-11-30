@@ -1,7 +1,10 @@
 // Settings, media import, sync and software updates are shared by both pages.
+// The Android build renders the same pages with data-platform="android" (see build_frontend.py).
 const workspaceControls = {
     data() {
         return {
+            android: globalThis.document?.documentElement?.dataset?.platform === 'android',
+            notificationSettings: { loaded: false, state: '', requesting: false, error: '' },
             syncModal: { visible: false, loading: false, syncing: false, error: '', status: null },
             lastSyncAt: null,
             sidebarCollapsed: false,
@@ -34,6 +37,12 @@ const workspaceControls = {
         // Narrow windows always use the icon rail; the toggle only applies to wide windows.
         sidebarRail() { return this.sidebarCollapsed || this.narrowWindow; },
         workspaceModalOpen() { return this.setup.visible || this.syncModal.visible; },
+        // Android back gesture: claimed only when there is something to close or leave (see handleBack).
+        backAvailable() {
+            if (this.setup.visible || this.detailModal?.visible) return true;
+            if (this.syncModal.visible) return !this.serverSettings.required;
+            return Boolean(this.pageBackAvailable);
+        },
         resourceBusy() { return this.resources.transferring || Boolean(this.resources.status?.busy); },
         resourceProgress() {
             const status = this.resources.status;
@@ -76,12 +85,33 @@ const workspaceControls = {
             window.__TAURI__.event.listen('cijian-window-shown', () => { this.windowHidden = false; return this.afterWindowShown?.(); });
             // A background sync merged answers from another device.
             window.__TAURI__.event.listen('cijian-answers-merged', () => { this.refreshSyncSummary(); return this.afterSync(); });
+            if (this.android) return this.initAndroidShell();
             // Login startup creates the window hidden in the tray (`--autostart`) without a hide event,
             // so practice is not timed until the window is known to be visible. Words still load at once.
             this.windowHidden = true;
             return window.__TAURI__.window.getCurrentWindow().isVisible().then(visible => {
                 if (visible) { this.windowHidden = false; this.resumeClock?.(); }
             });
+        },
+        // The app is in the foreground whenever the page runs; back and hide events come from the shell.
+        initAndroidShell() {
+            this.windowHidden = false;
+            this.$watch('backAvailable', available => cijianMobile.setBackHandler(available ? () => this.handleBack() : null), { immediate: true });
+            // Ask for reminders once; later only from the settings.
+            if (localStorage.getItem('cijian:notifications-asked') !== '1') {
+                localStorage.setItem('cijian:notifications-asked', '1');
+                this.requestNotifications();
+            }
+        },
+        handleBack() {
+            if (this.setup.visible) return this.closeSettings();
+            if (this.syncModal.visible) return this.closeSyncModal();
+            if (this.detailModal?.visible) return this.closeDetailModal();
+            return this.pageBack?.();
+        },
+        // Tabs replace the page so the back gesture never walks through earlier pages.
+        goToPage(path) {
+            if (location.pathname !== path && !(path === '/index.html' && location.pathname === '/')) location.replace(path);
         },
         handleDesktopShortcut(event) {
             const ctrl = event.ctrlKey || event.metaKey;
@@ -125,9 +155,9 @@ const workspaceControls = {
             this.updates.phase = 'checking';
             this.updates.error = '';
             try {
-                await this.updates.available?.close();
+                await this.updates.available?.close?.();
                 this.updates.available = null;
-                const update = await window.__TAURI__.updater.check({ timeout: 15000 });
+                const update = this.android ? await this.checkAndroidUpdate() : await window.__TAURI__.updater.check({ timeout: 15000 });
                 // Tauri resources contain private fields, so keep Vue from proxying them.
                 this.updates.available = update ? Vue.markRaw(update) : null;
                 this.updates.phase = update ? 'available' : 'current';
@@ -136,9 +166,22 @@ const workspaceControls = {
                 if (!silent) this.updates.error = '检查更新失败，请检查网络后重试。';
             }
         },
+        // Android has no in-app updater: the newer APK is downloaded in the browser and installed over this one.
+        async checkAndroidUpdate() {
+            const update = await window.__TAURI__.core.invoke('check_update');
+            return update && { version: update.version, body: update.notes || '', url: update.url };
+        },
         async installUpdate() {
             if (this.updateBusy || this.resourceBusy) return;
             this.updates.error = '';
+            if (this.android) {
+                try {
+                    await window.__TAURI__.core.invoke('open_update', { url: this.updates.available.url });
+                } catch (error) {
+                    this.updates.error = '无法打开下载页面，请稍后重试。';
+                }
+                return;
+            }
             if (this.pendingAttempt) {
                 this.updates.error = '还有答案未保存，请保存成功后再更新。';
                 return;
@@ -277,6 +320,32 @@ const workspaceControls = {
             }
         },
 
+        async loadNotificationSettings() {
+            const settings = this.notificationSettings;
+            settings.error = '';
+            try {
+                settings.state = await window.__TAURI__.core.invoke('notification_permission', { request: false });
+                settings.loaded = true;
+            } catch (error) {
+                settings.error = '无法读取通知权限，请重试。';
+            }
+        },
+
+        async requestNotifications() {
+            const settings = this.notificationSettings;
+            if (settings.requesting) return;
+            settings.requesting = true;
+            settings.error = '';
+            try {
+                settings.state = await window.__TAURI__.core.invoke('notification_permission', { request: true });
+                settings.loaded = true;
+            } catch (error) {
+                settings.error = '无法开启通知，请在系统设置中为词间开启。';
+            } finally {
+                settings.requesting = false;
+            }
+        },
+
         async loadServerSettings() {
             // This reads the desktop core's in-memory configuration, not the remote server.
             const settings = (await axios.get(`${this.apiBaseUrl}/settings/server`)).data.data;
@@ -289,7 +358,8 @@ const workspaceControls = {
             this.setupOpener = document.activeElement;
             this.pauseClock?.();
             this.setup.visible = true;
-            await Promise.all([this.loadDesktopSettings(), this.loadAutostartSettings(), this.loadResourceStatus()]);
+            await Promise.all(this.android ? [this.loadNotificationSettings(), this.loadResourceStatus()]
+                : [this.loadDesktopSettings(), this.loadAutostartSettings(), this.loadResourceStatus()]);
             this.$nextTick(() => (this.desktopSettings.loaded ? this.$refs.closeBehavior : this.$refs.resourceChoose)?.focus());
         },
 

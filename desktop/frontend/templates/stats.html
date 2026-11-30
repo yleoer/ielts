@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-platform="[[ platform ]]">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>[[ page_title ]]</title>
+{% if platform == 'android' %}    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+{% else %}    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% endif %}    <title>[[ page_title ]]</title>
     {% include '_appearance.html' %}
     <script src="https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.7/dist/axios.min.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js" defer></script>
+{% if platform == 'android' %}    <script src="/src/mobile.js?v=20261129-android" defer></script>
+{% endif %}    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js" defer></script>
     <script src="/src/pronunciation.js?v=20261103-plain-audio" defer></script>
     <script src="/src/stats.js?v=20261125-issue16" defer></script>
 </head>

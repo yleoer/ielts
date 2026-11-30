@@ -1,11 +1,12 @@
 # 文档索引
 
-仓库以桌面端“词间”为主体，同步服务和 Anki 牌组为其提供数据。目录说明见 [仓库 README](../README.zh-CN.md)。
+仓库以“词间”（Windows 桌面端与 Android 端）为主体，同步服务和 Anki 牌组为其提供数据。目录说明见 [仓库 README](../README.zh-CN.md)。
 
 ## 桌面端（desktop/）
 
 - [桌面端说明（安装、使用与开发）](../desktop/README.md)
 - [Tauri 2 桌面端设计](desktop/DESIGN.md)
+- [Android 端（拼写键盘、提醒、构建与签名）](desktop/ANDROID.md)
 - [前端说明](desktop/FRONTEND.md)
 - [选词策略](desktop/WORD-SELECTION.md)
 - [FSRS 单词记忆与参数优化](desktop/SRS-PLAN.md)

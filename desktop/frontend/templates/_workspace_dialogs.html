@@ -34,6 +34,19 @@
                 <header class="dialog-header"><h2 id="setup-title">设置</h2><button type="button" class="icon-button" @click="closeSettings" :disabled="resources.transferring || updateInstalling || desktopSettings.saving || autostartSettings.saving" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#close"/></svg></button></header>
                 <div class="dialog-body setup-form">
                     <!-- Each row: label, control, then full-width help and feedback (see .settings-row). -->
+{% if platform == 'android' %}
+                    <section class="settings-group" aria-labelledby="setup-notification-title">
+                        <h3 id="setup-notification-title" class="settings-caption">复习提醒</h3>
+                        <div class="settings-card">
+                            <div class="settings-row">
+                                <span class="settings-label">{{ notificationSettings.state === 'granted' ? '已开启通知' : notificationSettings.state === 'denied' ? '通知已关闭' : '尚未开启通知' }}</span>
+                                <button v-if="notificationSettings.state !== 'granted'" ref="notificationButton" type="button" class="button button-secondary" :disabled="!notificationSettings.loaded || notificationSettings.requesting" @click="requestNotifications">开启通知</button>
+                                <p class="settings-help">切到后台时，按下次复习时间安排一条通知。{{ notificationSettings.state === 'denied' ? '若点击后没有弹出授权，请在系统设置中为词间开启通知。' : '' }}</p>
+                                <p v-if="notificationSettings.error" class="error-message" role="alert">{{ notificationSettings.error }}</p>
+                            </div>
+                        </div>
+                    </section>
+{% else %}
                     <section class="settings-group" aria-labelledby="setup-desktop-title">
                         <h3 id="setup-desktop-title" class="settings-caption">启动与窗口</h3>
                         <div class="settings-card">
@@ -56,6 +69,7 @@
                             </div>
                         </div>
                     </section>
+{% endif %}
                     <section class="settings-group" aria-labelledby="setup-resources-title">
                         <h3 id="setup-resources-title" class="settings-caption">插图与音频</h3>
                         <div class="settings-card">
@@ -66,7 +80,7 @@
                                     <p v-else>尚未导入资源包</p>
                                 </div>
                                 <button ref="resourceChoose" type="button" class="button button-secondary" :disabled="resourceBusy || updateInstalling" @click="$refs.resourceFile.click()">{{ resources.status?.installed ? '更换资源包' : '选择资源包' }}</button>
-                                <p class="settings-help">可选：从 GitHub Releases 下载 ZIP 资源包后导入，无需解压；不能换回比当前更旧的版本。暂不导入也可先练习文字。</p>
+                                {% if platform == 'android' %}<p class="settings-help">可选：用浏览器从 GitHub Releases 下载 ZIP 资源包，再在这里选择，无需解压；不能换回比当前更旧的版本。暂不导入也可先练习文字。</p>{% else %}<p class="settings-help">可选：从 GitHub Releases 下载 ZIP 资源包后导入，无需解压；不能换回比当前更旧的版本。暂不导入也可先练习文字。</p>{% endif %}
                                 <p v-if="resourceBusy" class="settings-help" role="status">{{ resourceProgressText || '正在准备…' }}</p>
                                 <progress v-if="resourceBusy && resourceProgress !== null" :value="resourceProgress" max="100" :aria-label="resourceProgressText"></progress>
                                 <p v-if="resources.error || resources.status?.error" class="error-message" role="alert">{{ resources.error || resources.status.error }}</p>
@@ -85,14 +99,15 @@
                                     <p v-if="updates.phase === 'checking'" class="settings-help">正在检查更新…</p>
                                     <p v-else-if="updates.phase === 'current'" class="settings-help">已是最新版本</p>
                                     <p v-else-if="updates.phase === 'downloading'" class="settings-help">正在下载{{ updateProgress === null ? '…' : ' ' + updateProgress + '%' }}</p>
-                                    <p v-else-if="updates.phase === 'installing'" class="settings-help">正在安装，即将重启…</p>
+                                    {% if platform != 'android' %}<p v-else-if="updates.phase === 'installing'" class="settings-help">正在安装，即将重启…</p>{% endif %}
                                     <p v-else-if="updates.available" class="settings-help">可用版本 {{ updates.available.version }}</p>
                                 </div>
                                 <button type="button" class="button button-secondary" :disabled="updateBusy" @click="checkForUpdates()">检查更新</button>
                                 <progress v-if="updates.phase === 'downloading'" :value="updateProgress" max="100" aria-label="更新下载进度"></progress>
                                 <p v-if="updates.available?.body" class="update-notes settings-help">{{ updates.available.body }}</p>
                                 <p v-if="updates.error" class="error-message" role="alert">{{ updates.error }}</p>
-                                <button v-if="updates.available" type="button" class="button button-primary" :disabled="updateBusy || resourceBusy" @click="installUpdate">下载并重启</button>
+                                {% if platform == 'android' %}<button v-if="updates.available" type="button" class="button button-primary" :disabled="updateBusy" @click="installUpdate">下载新版本</button>
+                                <p v-if="updates.available" class="settings-help">在浏览器中下载安装包，打开后覆盖安装，数据保留。</p>{% else %}<button v-if="updates.available" type="button" class="button button-primary" :disabled="updateBusy || resourceBusy" @click="installUpdate">下载并重启</button>{% endif %}
                             </div>
                         </div>
                     </section>

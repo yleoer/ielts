@@ -1,13 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-platform="[[ platform ]]">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>[[ page_title ]]</title>
+{% if platform == 'android' %}    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+{% else %}    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% endif %}    <title>[[ page_title ]]</title>
     {% include '_appearance.html' %}
     <script src="https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.7/dist/axios.min.js" defer></script>
-    <script src="/src/pronunciation.js?v=20261103-plain-audio" defer></script>
+{% if platform == 'android' %}    <script src="/src/mobile.js?v=20261129-android" defer></script>
+    <script src="/src/keyboard.js?v=20261129-android" defer></script>
+{% endif %}    <script src="/src/pronunciation.js?v=20261103-plain-audio" defer></script>
     <script src="/src/app.js?v=20261126-steady" defer></script>
 </head>
 <body>
@@ -44,7 +47,7 @@
                         </div>
                         <div class="answer-area">
                             <div class="answer-row">
-                                <input id="answer-input" ref="inputField" v-model="userInput" @beforeinput="handleBeforeInput" @input="handleInput" @keydown="handleKeydown" @compositionstart="handleCompositionStart" @compositionend="handleCompositionEnd" @keyup.esc="quitPractice" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :aria-label="showAnswer ? '订正拼写' : '英文拼写'" :aria-describedby="otherSensesExpanded ? 'practice-meanings practice-extra-meanings' : 'practice-meanings'" class="answer-input" :class="inputClass" :readonly="isAdvancing || isChecking || isLoadingWords || Boolean(pendingAttempt)" :aria-busy="isChecking">
+                                <input id="answer-input" ref="inputField" v-model="userInput" @beforeinput="handleBeforeInput" @input="handleInput" @keydown="handleKeydown" @compositionstart="handleCompositionStart" @compositionend="handleCompositionEnd" @keyup.esc="quitPractice" type="text"{% if platform == 'android' %} inputmode="none"{% endif %} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" :aria-label="showAnswer ? '订正拼写' : '英文拼写'" :aria-describedby="otherSensesExpanded ? 'practice-meanings practice-extra-meanings' : 'practice-meanings'" class="answer-input" :class="inputClass" :readonly="isAdvancing || isChecking || isLoadingWords || Boolean(pendingAttempt)" :aria-busy="isChecking">
                                 <button v-if="hasWordAudio(currentWord)" type="button" class="answer-audio" :aria-label="answerAccepted || showAnswer ? '播放读音' : '播放读音，计为忘记'" :disabled="isAdvancing || isChecking || isLoadingWords || Boolean(pendingAttempt)" @click="hearWord($event)"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#speaker"/></svg></button>
                             </div>
                         </div>
@@ -114,6 +117,7 @@
             </section>
             </div>
         </main>
+        {% if platform == 'android' %}{% include '_keyboard.html' %}{% endif %}
         {% include '_workspace_dialogs.html' %}
       </div>
     </div>

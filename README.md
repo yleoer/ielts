@@ -1,6 +1,6 @@
 # 词间 (Cijian)
 
-Read the Chinese meaning, type the English word. 词间 is a Windows desktop app that schedules reviews with the FSRS memory model and reminds you when words are due. The vocabulary comes from the Word Atlas Anki deck, and answers from the office and home computers are merged through a small self-hosted sync server.
+Read the Chinese meaning, type the English word. 词间 is a Windows desktop app and an Android app that schedule reviews with the FSRS memory model and remind you when words are due. The vocabulary comes from the Word Atlas Anki deck, and answers from the office computer, the home computer and the phone are merged through a small self-hosted sync server.
 
 ![Practice](docs/desktop/screenshots/practice.png)
 
@@ -10,8 +10,8 @@ Read the Chinese meaning, type the English word. 词间 is a Windows desktop app
 
 | Directory | Contents |
 | --- | --- |
-| [`desktop/`](desktop/README.md) | The 词间 desktop app (Tauri 2 + Rust + Vue): spelling practice, FSRS scheduling, learning statistics. The main project. |
-| [`server/`](server/README.md) | Sync server (Flask + SQLite): serves the Word Atlas snapshot read from Anki and merges the answer log of every computer. |
+| [`desktop/`](desktop/README.md) | The 词间 app for Windows and Android (Tauri 2 + Rust + Vue): spelling practice, FSRS scheduling, learning statistics. The main project. |
+| [`server/`](server/README.md) | Sync server (Flask + SQLite): serves the Word Atlas snapshot read from Anki, merges the answer log of every device and keeps the owner desktop's FSRS parameters. |
 | `deck/` | Word Atlas Anki deck generator, entry revisions and the desktop media pack export. The deck is stable and rarely changes. |
 | [`docs/`](docs/README.md) | Design, testing, deployment and deck notes (in Chinese). |
 
@@ -22,13 +22,14 @@ Read the Chinese meaning, type the English word. 词间 is a Windows desktop app
 - Free practice, difficult words and least-recently-practiced words all count toward memory and statistics; retyping this round's mistakes does not.
 - A one-year calendar, a 30-day trend, CEFR level and topic progress, and per-word mistake history.
 - Works offline; each saved answer uploads right away, the window fetches the other computer's answers when it comes back, and a full sync runs at startup and every 10 minutes.
-- After 1,000 effective reviews, FSRS parameters are evaluated monthly in the background and only adopted when validation error improves.
+- After 1,000 effective reviews, FSRS parameters are evaluated monthly in the background and only adopted when validation error improves. One desktop optimizes; the other computers and the phone use its parameters.
+- The Android app has the same features, with its own spelling keyboard (letters, `'`, `-` and space only) instead of the system keyboard, and a notification when words come due.
 
-Installers are published on GitHub Releases. See [desktop/README.md](desktop/README.md) (Chinese) for usage and development.
+Installers and the APK are published on GitHub Releases. See [desktop/README.md](desktop/README.md) (Chinese) for usage and development.
 
 ## Sync Server
 
-`GET /api/vocab` returns the vocabulary snapshot read from Anki, `POST /api/sync` stores and pages the append-only answer log, and a background job copies `collection.anki2` from anki-sync-server. Access uses a bearer token. It runs with Docker Compose and is built and deployed by GitHub Actions on merges to master.
+`GET /api/vocab` returns the vocabulary snapshot read from Anki, `POST /api/sync` stores and pages the append-only answer log, `/api/parameters` keeps the owner desktop's FSRS parameters, and a background job copies `collection.anki2` from anki-sync-server. Access uses a bearer token. It runs with Docker Compose and is built and deployed by GitHub Actions on merges to master.
 
 ## Deck
 

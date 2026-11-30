@@ -35,6 +35,8 @@ createApp({
     },
     computed: {
         ...workspaceControls.computed,
+        // Android back returns to practice.
+        pageBackAvailable() { return true; },
         workspaceModalOpen() { return this.setup.visible || this.syncModal.visible || this.detailModal.visible; },
         overviewCards() {
             const o = this.overview;
@@ -104,6 +106,7 @@ createApp({
     },
     methods: {
         ...workspaceControls.methods,
+        pageBack() { this.goToPage('/index.html'); },
         async refreshPageData() {
             await this.loadAllData({ refresh: true });
             if (this.optimization.status || this.optimization.error) await this.loadOptimization();
@@ -155,6 +158,9 @@ createApp({
         },
 
         optimizationSummary(status) {
+            // One desktop optimizes; the other devices replay with the parameters it published.
+            if (status.parameters?.follows) return `参数由主设备优化：本机使用其 ${this.formatDateTime(status.parameters.adopted_at)} 启用的参数，不再自行优化。`;
+            if (this.android) return '手机不优化参数：主设备（电脑）发布优化参数后，同步时自动采用；目前使用默认参数。';
             if (!status.enabled) return '自动优化已关闭';
             if (status.running_run_id) return '正在后台训练与验证，完成后将保存结果。';
             if (status.effective_reviews < status.minimum_reviews) {

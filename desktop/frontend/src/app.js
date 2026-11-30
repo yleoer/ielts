@@ -1,9 +1,12 @@
 const { createApp } = Vue;
+// The Android spelling keyboard (keyboard.js) is only loaded on the Android pages.
+const keyboardControls = typeof softKeyboard === 'undefined' ? { data: () => ({}), computed: {}, methods: {} } : softKeyboard;
 
 const practiceApp = {
     data() {
         return {
             ...workspaceControls.data(),
+            ...keyboardControls.data(),
             words: [], currentIndex: 0, userInput: '', isChecking: false,
             showAnswer: false, isCorrect: false, feedbackMessage: '', isFinished: false,
             isPracticeAbandoned: false, isComposing: false, isLoadingWords: false,
@@ -26,6 +29,9 @@ const practiceApp = {
     },
     computed: {
         ...workspaceControls.computed,
+        ...keyboardControls.computed,
+        // Android back: leave the round (like Esc) or the results; the waiting page lets the app go to the background.
+        pageBackAvailable() { return this.isFinished || Boolean(this.currentWord); },
         currentWord() { return this.words[this.currentIndex] || null; },
         currentChineseSenses() { return this.currentWord?.chinese_senses || []; },
         primaryChineseSense() { return this.currentChineseSenses[0] || null; },
@@ -91,6 +97,8 @@ const practiceApp = {
     },
     methods: {
         ...workspaceControls.methods,
+        ...keyboardControls.methods,
+        pageBack() { return this.isFinished ? this.returnToPlan() : this.quitPractice(); },
         ...wordAudio,
         playPracticeWord(word, event) {
             this.playWord(word);

@@ -1,3 +1,21 @@
+{% if platform == 'android' %}
+<header class="mobile-bar" :inert="workspaceModalOpen || null">
+    <nav class="mobile-tabs" aria-label="主导航">
+        <a href="/index.html" class="mobile-tab {% if active_page == 'practice' %}is-active{% endif %}" {% if active_page == 'practice' %}aria-current="page"{% endif %} @click.prevent="goToPage('/index.html')">练习</a>
+        <a href="/stats.html" class="mobile-tab {% if active_page == 'stats' %}is-active{% endif %}" {% if active_page == 'stats' %}aria-current="page"{% endif %} @click.prevent="goToPage('/stats.html')">统计</a>
+    </nav>
+    <span v-if="titlebarNote" class="mobile-note">{{ titlebarNote }}</span>
+    <div class="mobile-actions">
+        <button type="button" class="icon-button mobile-sync" :class="{ 'is-syncing': syncModal.syncing }" @click="openSyncModal" :aria-label="`同步，${syncSummaryText}`">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#sync"/></svg>
+        </button>
+        <button ref="settingsButton" type="button" class="icon-button settings-button" @click="openSettings" :aria-label="updates.available ? '设置，有可用更新' : '设置'">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#settings"/></svg>
+            <span v-if="updates.available" class="update-dot" aria-hidden="true"></span>
+        </button>
+    </div>
+</header>
+{% else %}
 <aside class="sidebar" :inert="workspaceModalOpen || null" aria-label="侧边栏">
     <a class="sidebar-brand" href="/index.html" aria-label="词间首页" data-tauri-drag-region>
         <img src="/assets/favicon.svg?v=20261028-cijian" width="26" height="26" alt="">
@@ -46,3 +64,4 @@
         </button>
     </div>
 </header>
+{% endif %}

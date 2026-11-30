@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Android 主窗口：版本读取、事件与返回键",
+  "platforms": [
+    "android"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:app:allow-version",
+    "core:app:allow-register-listener",
+    "core:app:allow-remove-listener",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

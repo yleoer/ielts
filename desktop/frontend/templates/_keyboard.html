@@ -1,0 +1,17 @@
+<!-- Android spelling keyboard: only the characters an answer may contain (see keyboard.js). -->
+<div v-if="keyboardVisible" class="soft-keyboard" role="group" aria-label="拼写键盘" :inert="workspaceModalOpen || null"
+     @pointerdown="keyPointerDown" @pointermove="keyPointerMove" @pointerup="keyPointerUp" @pointercancel="keyPointerCancel"
+     @touchstart.prevent @mousedown.prevent @contextmenu.prevent>
+    {% for row in ['qwertyuiop', 'asdfghjkl'] %}
+    <div class="keyboard-row">{% for ch in row %}<button type="button" tabindex="-1" class="key" data-key="[[ ch ]]" :class="{ 'is-pressed': isKeyPressed('[[ ch ]]') }">[[ ch ]]</button>{% endfor %}</div>
+    {% endfor %}
+    <div class="keyboard-row">
+        <button type="button" tabindex="-1" class="key" data-key="'" aria-label="撇号" :class="{ 'is-pressed': isKeyPressed(&quot;'&quot;) }">'</button>{% for ch in 'zxcvbnm' %}<button type="button" tabindex="-1" class="key" data-key="[[ ch ]]" :class="{ 'is-pressed': isKeyPressed('[[ ch ]]') }">[[ ch ]]</button>{% endfor %}<button type="button" tabindex="-1" class="key key-wide key-function" data-key="backspace" aria-label="删除" :class="{ 'is-pressed': isKeyPressed('backspace') }"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#backspace"/></svg></button>
+    </div>
+    <div class="keyboard-row">
+        <button type="button" tabindex="-1" class="key key-action key-function" data-key="skip" :disabled="showAnswer" :class="{ 'is-pressed': isKeyPressed('skip') }">看答案</button>
+        <button type="button" tabindex="-1" class="key key-space" data-key=" " aria-label="空格" :class="{ 'is-pressed': isKeyPressed(' ') }">空格</button>
+        <button type="button" tabindex="-1" class="key" data-key="-" aria-label="连字符" :class="{ 'is-pressed': isKeyPressed('-') }">-</button>
+        <button type="button" tabindex="-1" class="key key-action key-enter" data-key="enter" :class="{ 'is-pressed': isKeyPressed('enter') }">{{ showAnswer ? '继续' : '确认' }}</button>
+    </div>
+</div>
