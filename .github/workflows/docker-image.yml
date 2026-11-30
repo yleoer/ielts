@@ -167,4 +167,16 @@ jobs:
             wait_healthy
 
             trap - ERR
+
+            # A Compose image line that ignores TYPING_PRACTICE_IMAGE_TAG (e.g. pinned to a digest)
+            # leaves the old container running and healthy. Nothing changed, so nothing to roll back.
+            RUNNING_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")"
+            case "$RUNNING_IMAGE" in
+              *":$NEW_TAG") ;;
+              *)
+                echo "Container runs $RUNNING_IMAGE, not tag $NEW_TAG." >&2
+                echo "The $SERVICE image in $APP_DIR must be yleoer/ielts-typing-practice:\${TYPING_PRACTICE_IMAGE_TAG:-latest}, read with $ENV_FILE." >&2
+                exit 1
+                ;;
+            esac
             echo "Deploy succeeded: $NEW_TAG"

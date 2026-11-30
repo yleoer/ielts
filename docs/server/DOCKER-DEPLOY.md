@@ -32,7 +32,7 @@
 - 确认同步服务已有数据，缓存里的 `collection.anki2` 存在
 - 确认容器能读写 `/app/stats`
 - 确认 `.env` 里的 `ACCESS_TOKEN` 与桌面端配置一致
-- 确认 `.env` 里的镜像标签是目标版本
+- 确认 `.env` 里的镜像标签是目标版本，且容器实际运行的就是它：`docker inspect -f '{{.Config.Image}}' ielts-typing-practice`
 
 ```bash
 curl -fsS http://127.0.0.1:8080/api/health
@@ -46,7 +46,7 @@ curl -fsS -H "Authorization: Bearer $ACCESS_TOKEN" http://127.0.0.1:8080/api/voc
 1. 在 `.env` 中设置 `ACCESS_TOKEN`（建议使用新的长随机值），并在各桌面端配置相同令牌。未设置时不鉴权。
 2. 同步最新版 `docker-compose.yml`，或在自有 Compose 文件中为 `typing-practice` 服务传入 `ACCESS_TOKEN`。`anki-media` 挂载与 `ANKI_MEDIA_DIR`、全部 `FSRS_*` 变量已不再使用，可以删除；保留也会被忽略。`data/anki-media/` 目录可在确认不再需要后自行清理。
 3. 保留 `data/stats/`。网页版历史已在早期版本导入作答日志，旧表原样保留但不再读取；`fsrs-optimization/` 与 `.access-secret` 不再使用。
-4. 等待目标版本镜像构建完成，再设置 `.env` 中的 `TYPING_PRACTICE_IMAGE_TAG`。自动部署会填写提交 SHA；手动部署可填写已发布的 SHA 或 `latest`。
+4. 等待目标版本镜像构建完成，再设置 `.env` 中的 `TYPING_PRACTICE_IMAGE_TAG`。自动部署会填写提交 SHA；手动部署可填写已发布的 SHA 或 `latest`。Compose 中 `typing-practice` 的镜像须保持 `yleoer/ielts-typing-practice:${TYPING_PRACTICE_IMAGE_TAG:-latest}`，不要固定为摘要，否则改标签不生效，见 [自动部署](AUTO-DEPLOY.md#服务器-compose-要求)。
 
 在包含 Compose 文件和 `.env` 的目录中执行：
 
