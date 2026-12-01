@@ -79,7 +79,6 @@ CREATE TABLE IF NOT EXISTS vocabulary (
     note_id INTEGER PRIMARY KEY,
     source_id TEXT NOT NULL,
     learned INTEGER NOT NULL,
-    illustration_file TEXT NOT NULL,
     word_json TEXT NOT NULL
 );
 "#;
@@ -215,6 +214,11 @@ impl Store {
             tx.execute("INSERT INTO schema_migrations VALUES('server-sync-history',?)", [time_text(now())])?;
             tx.commit()?;
         }
+        // Databases from before illustrations were removed still have this column.
+        let illustration: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('vocabulary') WHERE name='illustration_file')", [], |r| r.get(0))?;
+        if illustration {
+            db.execute_batch("ALTER TABLE vocabulary DROP COLUMN illustration_file")?;
+        }
         // Parameters accepted by an earlier optimization run, or the owner's set this device
         // follows, replace the configured defaults.
         let active = match crate::optimize::startup_parameters(&db)? {
@@ -251,13 +255,13 @@ impl Store {
     }
 
     fn load_vocabulary(db: &Connection) -> ApiResult<Vec<Word>> {
-        let mut stmt = db.prepare("SELECT note_id,source_id,learned,illustration_file,word_json FROM vocabulary ORDER BY note_id")?;
+        let mut stmt = db.prepare("SELECT note_id,source_id,learned,word_json FROM vocabulary ORDER BY note_id")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, String>(3)?))
         })?;
         rows.map(|row| {
-            let (note_id, source_id, learned, illustration_file, data) = row?;
-            Ok(Word { note_id, source_id, learned, illustration_file, data: serde_json::from_str(&data)? })
+            let (note_id, source_id, learned, data) = row?;
+            Ok(Word { note_id, source_id, learned, data: serde_json::from_str(&data)? })
         }).collect()
     }
 
@@ -288,8 +292,8 @@ impl Store {
         let tx = inner.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM vocabulary", [])?;
         for w in &words {
-            tx.execute("INSERT INTO vocabulary VALUES(?,?,?,?,?)", params![
-                w.note_id, w.source_id, w.learned, w.illustration_file, Value::Object(w.data.clone()).to_string()
+            tx.execute("INSERT INTO vocabulary(note_id,source_id,learned,word_json) VALUES(?,?,?,?)", params![
+                w.note_id, w.source_id, w.learned, Value::Object(w.data.clone()).to_string()
             ])?;
         }
         if let Some(sync) = sync {

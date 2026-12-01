@@ -270,6 +270,22 @@ fn upgrade_drops_device_generated_history_once_without_touching_answers() {
 }
 
 #[test]
+fn upgrade_drops_the_illustration_column_and_keeps_the_cached_vocabulary() {
+    let a = device();
+    let db = a.db();
+    db.execute_batch("ALTER TABLE vocabulary ADD COLUMN illustration_file TEXT NOT NULL DEFAULT ''").unwrap();
+    drop(db);
+    let store = a.reopen();
+    assert_eq!((store.learned_count(), store.source_id(2).as_deref()), (2, Some("banana")), "offline practice keeps its words");
+    let columns: Vec<String> = a.db().prepare("SELECT name FROM pragma_table_info('vocabulary')").unwrap()
+        .query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(columns, ["note_id", "source_id", "learned", "word_json"]);
+    let snapshot = json!({"format": 1, "words": [word("cherry", 3, true)]});
+    store.import_vocabulary(cijian_core::vocab::parse_snapshot(&snapshot).unwrap()).unwrap();
+    assert_eq!(a.reopen().source_id(3).as_deref(), Some("cherry"));
+}
+
+#[test]
 fn merged_answers_invalidate_outstanding_questions_for_the_same_word() {
     let remote = server(500);
     let (a, b) = (device(), device());

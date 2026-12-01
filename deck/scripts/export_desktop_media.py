@@ -1,10 +1,9 @@
 """Export a standalone Word Atlas resource ZIP for the desktop and Android apps.
 
-Only UK and US word pronunciations are packed: the apps no longer show illustrations
-(the Anki deck keeps them). The manifest carries a dotted version (default: today,
+Only UK and US word pronunciations are packed. The manifest carries a dotted version (default: today,
 e.g. 2026.11.19); the apps refuse packages without one or older than the installed
 package. `--repack` rewrites an existing ZIP with a new version, without the Word Atlas
-source, and drops the illustrations of packs made before.
+source, and keeps only those pronunciations from packs made before.
 """
 from __future__ import annotations
 
@@ -88,7 +87,7 @@ def export(source: Path, output: Path, version: str) -> dict:
 
 
 def repack(package: Path, output: Path, version: str) -> dict:
-    """Copies an existing pack with a new manifest version, leaving out illustrations."""
+    """Copies an existing pack with a new manifest version, keeping only word pronunciations."""
     check_version(version)
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -121,7 +120,7 @@ def repack(package: Path, output: Path, version: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT.parent.parent / "word-atlas-main")
-    parser.add_argument("--repack", type=Path, metavar="ZIP", help="给已有资源包写入新版本号并去掉插图，不读取 --source")
+    parser.add_argument("--repack", type=Path, metavar="ZIP", help="给已有资源包写入新版本号，只保留单词读音，不读取 --source")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--version", default=date.today().strftime("%Y.%m.%d"), help="资源包版本，默认今天")
     args = parser.parse_args()

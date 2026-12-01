@@ -73,7 +73,6 @@ impl Bundle {
 fn words(id: i64, source: &str) -> Vec<cijian_core::vocab::Word> {
     parse_snapshot(&json!({"format": 1, "words": [{"id": id, "source_id": source, "word": "library",
         "chinese_meaning": "图书馆", "part_of_speech": "n.", "category": "教育", "learned": true,
-        "illustration_file": "unrelated_server_filename.webp", "illustration_url": "https://server/image",
         "audio_url": "https://server/audio", "audio_urls": {"uk": "https://server/uk"}}]})).unwrap()
 }
 
@@ -90,6 +89,7 @@ fn queue(app: &App) -> Value {
 #[test]
 fn serves_package_variants_by_source_id_without_server_filenames() {
     let mut bundle = Bundle::new();
+    // Packs made before 2026.11.30 also carry an image; the app ignores it.
     bundle.asset("illustration", "wa_library_img.webp", b"picture");
     for (kind, suffix) in [
         ("audio_uk", "uk"),
@@ -101,19 +101,9 @@ fn serves_package_variants_by_source_id_without_server_filenames() {
     }
     let app = bundle.app();
     let item = queue(&app);
-    assert!(item["illustration_url"]
-        .as_str()
-        .unwrap()
-        .starts_with("/api/media/source/library/illustration?v="));
-    let image = get(&app, item["illustration_url"].as_str().unwrap());
-    assert_eq!(
-        (
-            image.status,
-            image.content_type.as_str(),
-            image.body.as_slice()
-        ),
-        (200, "image/webp", b"picture".as_slice())
-    );
+    assert!(item.get("illustration_url").is_none());
+    assert_eq!(get(&app, "/api/media/41/illustration").status, 404);
+    assert_eq!(get(&app, "/api/media/source/library/illustration").status, 404);
     assert_eq!(item["audio_urls"].as_object().unwrap().len(), 2);
     for suffix in ["uk", "us"] {
         let url = item["audio_urls"][suffix].as_str().unwrap();
@@ -133,7 +123,7 @@ fn serves_package_variants_by_source_id_without_server_filenames() {
     assert_eq!(get(&app, "/api/media/41/audio/example").status, 404);
     assert_eq!(get(&app, "/api/media/41/audio/ielts").status, 404);
     let status: Value = serde_json::from_slice(&get(&app, "/api/resources/status").body).unwrap();
-    assert_eq!(status["data"]["counts"]["files"], 3);
+    assert_eq!(status["data"]["counts"]["files"], 2);
     let active: String = serde_json::from_slice(&std::fs::read(bundle.dir.path().join("active.json")).unwrap()).unwrap();
     let media = cijian_core::media::Media::load_package(&bundle.dir.path().join(active)).unwrap();
     let mut historical = json!({"id": "history-1", "source_id": "library", "word": "library"});
@@ -146,12 +136,12 @@ fn serves_package_variants_by_source_id_without_server_filenames() {
 
     // Anki note ids may change between snapshots. Stable SourceId still finds the media.
     app.store.import_vocabulary(words(99, "library")).unwrap();
-    assert_eq!(get(&app, "/api/media/99/illustration").body, b"picture");
-    assert_eq!(get(&app, "/api/media/41/illustration").status, 404);
+    assert_eq!(get(&app, "/api/media/99/audio/uk").body, b"uk");
+    assert_eq!(get(&app, "/api/media/41/audio/uk").status, 404);
     app.store
         .import_vocabulary(words(99, "different_source"))
         .unwrap();
-    assert_eq!(get(&app, "/api/media/99/illustration").status, 404);
+    assert_eq!(get(&app, "/api/media/99/audio/uk").status, 404);
     // Calendar history can retain a SourceId after the word leaves the current vocabulary.
     assert_eq!(get(&app, "/api/media/source/library/audio/uk").body, b"uk");
 }
@@ -162,7 +152,6 @@ fn missing_media_does_not_block_practice_and_audio_defaults_to_available_accent(
     bundle.asset("audio_us", "wa_library_us.mp3", b"us");
     let app = bundle.app();
     let item = queue(&app);
-    assert_eq!(item["illustration_url"], "");
     assert_eq!(item["audio_urls"].as_object().unwrap().len(), 1);
     assert_eq!(item["audio_url"], item["audio_urls"]["us"]);
     assert_eq!(get(&app, "/api/media/41/audio").body, b"us");
@@ -186,14 +175,14 @@ fn missing_media_does_not_block_practice_and_audio_defaults_to_available_accent(
 #[test]
 fn reads_media_without_hashes_and_versions_urls_when_package_changes() {
     let mut bundle = Bundle::new();
-    bundle.asset("illustration", "wa_library_img.webp", b"original");
+    bundle.asset("audio_uk", "wa_library_uk.mp3", b"original");
     let app = bundle.app();
-    let old_url = queue(&app)["illustration_url"].clone();
+    let old_url = queue(&app)["audio_urls"]["uk"].clone();
     assert_eq!(get(&app, old_url.as_str().unwrap()).body, b"original");
-    bundle.asset("illustration", "wa_library_img.webp", b"updated");
+    bundle.asset("audio_uk", "wa_library_uk.mp3", b"updated");
     let updated = bundle.app();
-    let new_url = queue(&updated)["illustration_url"].clone();
+    let new_url = queue(&updated)["audio_urls"]["uk"].clone();
     assert_ne!(old_url, new_url);
     assert_eq!(get(&updated, new_url.as_str().unwrap()).body, b"updated");
-    assert!(!bundle.dir.path().join("wa_library_img.webp").exists());
+    assert!(!bundle.dir.path().join("wa_library_uk.mp3").exists());
 }

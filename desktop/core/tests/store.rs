@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 fn word(source: &str, id: i64) -> Value {
     json!({"id": id, "source_id": source, "word": source, "chinese_meaning": "释义", "category": "测试",
-           "part_of_speech": "n.", "illustration_url": "", "learned": true, "illustration_file": ""})
+           "part_of_speech": "n.", "learned": true})
 }
 
 fn words(items: Vec<Value>) -> Vec<Word> {

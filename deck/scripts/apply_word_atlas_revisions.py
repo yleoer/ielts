@@ -23,7 +23,7 @@ def media_fields(entry: dict, flags: int, source: Path) -> tuple[dict, dict]:
             fields[field] = ""
             continue
         name = item["filename"]
-        fields[field] = f'<img src="{name}" alt="词义插画">' if kind == "img" else f"[sound:{name}]"
+        fields[field] = f"[sound:{name}]"
         if kind in entry.get("_media_overrides", {}):
             revised_files[name] = Path(item["source"])
     return fields, revised_files

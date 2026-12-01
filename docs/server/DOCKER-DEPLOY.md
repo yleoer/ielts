@@ -24,7 +24,7 @@
 
 升级此流程时先升级同步服务器，再升级桌面端。已有 `.env` 若显式设置 `ANKI_SYNC_INTERVAL_SECONDS=300`，需改为 `3600` 才会使用小时周期；部署目录的 Compose 默认值也应同步更新。自动部署不复制 Compose 或 `.env`。服务器新增历史从建立基线后开始，不从旧桌面记录回填；`data/stats/` 继续保留作答、词库快照和服务器新增历史。Anki 检查失败时保留最近成功快照，接口的 `last_anki_sync_at` 可用于判断是否滞后。
 - `/api/vocab` 返回缓存中 Word Atlas 的完整词库快照；`/api/sync` 读写 `stats.db` 中的只追加作答日志，容器重启后不丢失。
-- 不提供页面、插图、FSRS 或统计；这些在桌面端运行。
+- 不提供页面、FSRS 或统计；这些在桌面端运行。
 - 除 `/api/health` 外需要 `Authorization: Bearer <ACCESS_TOKEN>`。
 
 ## 常见检查
@@ -41,7 +41,7 @@ curl -fsS -H "Authorization: Bearer $ACCESS_TOKEN" http://127.0.0.1:8080/api/voc
 
 ## 从网页版升级到同步服务
 
-本版本移除了网页练习、统计页、插图接口和服务端 FSRS。在实际部署目录完成以下准备：
+本版本移除了网页练习、统计页、媒体接口和服务端 FSRS。在实际部署目录完成以下准备：
 
 1. 在 `.env` 中设置 `ACCESS_TOKEN`（建议使用新的长随机值），并在各桌面端配置相同令牌。未设置时不鉴权。
 2. 同步最新版 `docker-compose.yml`，或在自有 Compose 文件中为 `typing-practice` 服务传入 `ACCESS_TOKEN`。`anki-media` 挂载与 `ANKI_MEDIA_DIR`、全部 `FSRS_*` 变量已不再使用，可以删除；保留也会被忽略。`data/anki-media/` 目录可在确认不再需要后自行清理。

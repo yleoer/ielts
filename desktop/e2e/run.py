@@ -35,7 +35,7 @@ def word(index: int, text: str, senses: list[tuple[str, str]], cefr: str = 'A2',
     """One learned Word Atlas entry in the server snapshot format."""
     return {'id': 1000 + index, 'source_id': text, 'word': text, 'chinese_meaning': senses[0][1],
             'chinese_senses': [{'part_of_speech': pos, 'chinese_meaning': meaning} for pos, meaning in senses],
-            'part_of_speech': senses[0][0], 'category': category, 'cefr': cefr, 'learned': True, 'illustration_file': ''}
+            'part_of_speech': senses[0][0], 'category': category, 'cefr': cefr, 'learned': True}
 
 
 SMOKE_WORDS = [word(i, text, senses) for i, (text, senses) in enumerate([

@@ -1,13 +1,13 @@
 # 同步服务概览
 
-`server/backend` 是“词间”（Windows 与 Android）的精简同步服务（Python 3.12+、Flask、SQLite）。它只读读取 Anki `collection.anki2` 提供词库，保存多设备共享的只追加作答日志和主设备的 FSRS 参数，并定时从 anki-sync-server 复制数据库。判题、FSRS 调度、统计、参数优化、页面和插图都在桌面端，见 [桌面端设计](../desktop/DESIGN.md)。
+`server/backend` 是“词间”（Windows 与 Android）的精简同步服务（Python 3.12+、Flask、SQLite）。它只读读取 Anki `collection.anki2` 提供词库，保存多设备共享的只追加作答日志和主设备的 FSRS 参数，并定时从 anki-sync-server 复制数据库。判题、FSRS 调度、统计、参数优化和页面都在桌面端，见 [桌面端设计](../desktop/DESIGN.md)。
 
 ## 模块
 
 | 文件 | 职责 |
 | --- | --- |
 | `app.py` | 路由、错误处理、后台复制并检查 Anki 数据库、Waitress 启动入口 |
-| `anki.py` | 只读解析 Word Atlas 22 字段笔记，生成词库快照 |
+| `anki.py` | 只读解析 Word Atlas 笔记（按笔记类型的字段名取值），生成词库快照 |
 | `ledger.py` | 作答日志表、上传校验、去重与分页；主设备的 FSRS 参数 |
 | `vocabulary.py` | 持久化最近成功词库快照、已发现的已学 SourceId 和新增词批次 |
 | `auth.py` | Bearer 访问令牌 |
@@ -32,7 +32,7 @@
 
 ### 词库快照
 
-`GET /api/vocab` 返回 `{"format":1,"generated_at","last_anki_sync_at","deck_name","words":[...],"sync_history":[...]}`。`generated_at` 与 `last_anki_sync_at` 均为最近成功检查的 UTC 时间，接口读取不触发 Anki 扫描或写库。`words` 包含配置牌组及子牌组的全部有效词条，每项带 `learned`（Anki 中是否已学习）和 `illustration_file`（保留兼容的插图文件名）。桌面端按 `source_id` 查询自行导入的独立资源包清单读取插图和音频，不依赖服务端文件名，见 [独立媒体资源包](../desktop/MEDIA.md)。词条字段沿用 Word Atlas 映射：`id`（Anki note_id）、`source_id`、`word`、`phonetic`、`part_of_speech`、`chinese_meaning`、`chinese_senses`、`example_en` / `example_cn`、`category`（Topic）、`cefr`。HTML 先去标签再解码实体，不返回音频。每次返回完整快照，没有增量游标。
+`GET /api/vocab` 返回 `{"format":1,"generated_at","last_anki_sync_at","deck_name","words":[...],"sync_history":[...]}`。`generated_at` 与 `last_anki_sync_at` 均为最近成功检查的 UTC 时间，接口读取不触发 Anki 扫描或写库。`words` 包含配置牌组及子牌组的全部有效词条，每项带 `learned`（Anki 中是否已学习）。桌面端按 `source_id` 查询自行导入的独立资源包清单读取读音，见 [独立媒体资源包](../desktop/MEDIA.md)。词条字段沿用 Word Atlas 映射：`id`（Anki note_id）、`source_id`、`word`、`phonetic`、`part_of_speech`、`chinese_meaning`、`chinese_senses`、`example_en` / `example_cn`、`category`（Topic）、`cefr`。字段按 Anki `fields` 表中该笔记类型的字段名读取，不依赖字段个数和顺序：笔记类型必须保留 `Word`、`MeaningZH`、`SourceId`；在 Anki 里删掉的其他字段按空值处理，旧牌组多出的字段忽略，都不影响整副牌组。Anki 的 `fields` 表使用自定义排序规则 `unicase`，读取连接会注册同名排序规则，否则 SQLite 无法查询该表。HTML 先去标签再解码实体，不返回音频。每次返回完整快照，没有增量游标。
 
 `sync_history` 按服务器批次 ID 倒序返回最近 50 批：每批包含 `id`、`synced_at`、`before_words`、`after_words`、`added_words`、`added_word_list`。词表保存发现时的 `id/source_id/word/chinese_meaning/category`，后续词头或释义修改不会改写历史。只有首次进入服务器已发现集合的已学 SourceId 产生新增批次；无新增、重复检查、note_id 变化、移出后重新进入或重置后再学习都不重复计数。`before_words/after_words` 是前后快照的当前已学词数，新增数不一定等于两者之差。
 

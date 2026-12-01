@@ -7,7 +7,7 @@
 - 通过 `/api/parameters` 保存一台电脑（主设备）优化的 FSRS 参数，供其他电脑和手机采用；
 - 默认每小时从 anki-sync-server 复制并检查 `collection.anki2`，记录新发现的已学词历史。
 
-练习页、统计页、插图、FSRS 调度与参数优化都在客户端运行，服务端不再提供页面、媒体或统计接口。接口与数据见 [服务概览](../docs/server/SPEC.md)。
+练习页、统计页、FSRS 调度与参数优化都在客户端运行，服务端不再提供页面、媒体或统计接口。接口与数据见 [服务概览](../docs/server/SPEC.md)。
 
 ## 本地 Python 运行
 
@@ -24,7 +24,7 @@ $env:ACCESS_TOKEN = '自己的令牌'
 .\.venv\Scripts\python.exe server\backend\app.py
 ```
 
-`app.py` 使用纯 Python 的 Waitress WSGI 服务器启动，本地与 Docker 共用此入口，默认监听 <http://127.0.0.1:8080>。`SERVER_HOST` / `SERVER_PORT` 控制监听地址；不使用 Flask 开发服务器。默认读取 `Word Atlas` 牌组（生成时 ID `1958430017`），优先按名称解析实际导入后的牌组和子牌组；只支持 Word Atlas 的 22 字段结构。`ANKI_DECK_NAME` / `ANKI_DECK_ID` 可覆盖。
+`app.py` 使用纯 Python 的 Waitress WSGI 服务器启动，本地与 Docker 共用此入口，默认监听 <http://127.0.0.1:8080>。`SERVER_HOST` / `SERVER_PORT` 控制监听地址；不使用 Flask 开发服务器。默认读取 `Word Atlas` 牌组（生成时 ID `1958430017`），优先按名称解析实际导入后的牌组和子牌组；按笔记类型的字段名读取 Word Atlas 字段，笔记类型需保留 `Word`、`MeaningZH`、`SourceId`；在 Anki 里删掉的其他字段按空值处理，旧牌组多出的字段忽略。`ANKI_DECK_NAME` / `ANKI_DECK_ID` 可覆盖。
 
 词库排除带精确标签 `word_atlas::excluded` 的笔记，包括已学且暂停的重复项；普通暂停、leech 不因此被排除。被排除项若已学，按其 `word_atlas::canonical::<SourceId>` 标签让保留项进入练习池。该规则只继承练习资格，不合并或改写 Anki 调度及 typing 作答历史；`/api/vocab` 仍为 format 1。31 条过滤和 48 条改写统一来自 [本地修订表](../deck/data/word-atlas-revisions/README.md)，服务器读取同步后的 Anki 字段和标签，不另存一份改写词表。
 

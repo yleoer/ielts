@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from anki import AnkiReader, FIELD_SEPARATOR, WORD_ATLAS_FIELDS, clean_field, parse_word
+from anki import AnkiReader, FIELD_SEPARATOR, WORD_ATLAS_FIELDS, clean_field, parse_word, unicase
 from config import AnkiConfig, DEFAULT_DECK_ID, DEFAULT_DECK_NAME, load_config
 
 
@@ -23,12 +23,33 @@ def atlas_fields(**changes: str) -> str:
         "ExampleEN": 'I borrowed books from the <mark>library</mark>.',
         "ExampleZH": "我从图书馆借了书。", "IELTSExampleEN": "Public libraries support lifelong learning.",
         "IELTSExampleZH": "公共图书馆支持终身学习。", "CEFR": "A1", "Topic": "教育",
-        "Illustration": '<img src="wa_library_img.webp">',
         "AudioUK": "[sound:wa_library_uk.mp3]", "AudioUS": "[sound:wa_library_us.mp3]",
         "AudioExample": "[sound:wa_library_ex.mp3]", "SourceId": "library",
     })
     fields.update(changes)
     return FIELD_SEPARATOR.join(fields[name] for name in WORD_ATLAS_FIELDS)
+
+
+# Decks generated before 2026-12-01 carry an Illustration field after Topic.
+ILLUSTRATED_FIELDS = (*WORD_ATLAS_FIELDS[:WORD_ATLAS_FIELDS.index("AudioUK")], "Illustration",
+                      *WORD_ATLAS_FIELDS[WORD_ATLAS_FIELDS.index("AudioUK"):])
+
+
+def with_illustration(raw_fields: str) -> str:
+    values = raw_fields.split(FIELD_SEPARATOR)
+    values.insert(ILLUSTRATED_FIELDS.index("Illustration"), '<img src="wa_library_img.webp">')
+    return FIELD_SEPARATOR.join(values)
+
+
+def add_note_type(db: sqlite3.Connection, names=WORD_ATLAS_FIELDS, note_type: int = 1) -> None:
+    """Anki's modern field table, including the collation that blocks plain SQLite reads."""
+    db.create_collation("unicase", unicase)
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS fields(ntid integer NOT NULL, ord integer NOT NULL,
+            name text NOT NULL COLLATE unicase, config blob NOT NULL, PRIMARY KEY(ntid, ord)) WITHOUT ROWID;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_fields_name_ntid ON fields(name, ntid);
+    """)
+    db.executemany("INSERT INTO fields VALUES(?,?,?,x'')", [(note_type, order, name) for order, name in enumerate(names)])
 
 
 class WordAtlasFieldTest(unittest.TestCase):
@@ -41,25 +62,26 @@ class WordAtlasFieldTest(unittest.TestCase):
                                {"part_of_speech": "", "chinese_meaning": "资料库"}],
             "example_en": "I borrowed books from the library.",
             "example_cn": "我从图书馆借了书。", "category": "教育", "cefr": "A1",
-            "illustration_file": "wa_library_img.webp",
         })
 
-    def test_media_references_are_local_and_only_illustrations_are_exposed(self):
-        for reference in ("../outside.webp", "..\\outside.webp", "https://example.com/a.webp", "C:\\a.webp", "file.svg"):
-            with self.subTest(reference=reference):
-                word = parse_word(101, atlas_fields(Illustration=f'<img src="{reference}">'))
-                self.assertEqual(word["illustration_file"], "")
-        word = parse_word(101, atlas_fields(Illustration="", AudioUK="", AudioUS=""))
-        self.assertEqual(word["illustration_file"], "")
-        self.assertNotIn("audio_url", word)
-
-    def test_only_accepts_the_22_field_word_atlas_layout(self):
+    def test_rejects_notes_outside_a_word_atlas_note_type(self):
         old = FIELD_SEPARATOR.join(["library", "/ipa/", "n.", "图书馆", "Example", "译文", "", "core"])
         self.assertIsNone(parse_word(101, old))
+        self.assertIsNone(parse_word(101, old, ("Word", "IPA", "PartOfSpeech", "Meaning", "Example", "Translation", "Image", "Tag")))
         self.assertIsNone(parse_word(101, atlas_fields() + FIELD_SEPARATOR + "extra"))
         self.assertIsNone(parse_word(101, FIELD_SEPARATOR.join(atlas_fields().split(FIELD_SEPARATOR)[:-1])))
+        without_source = [name for name in WORD_ATLAS_FIELDS if name != "SourceId"]
+        self.assertIsNone(parse_word(101, FIELD_SEPARATOR.join(atlas_fields().split(FIELD_SEPARATOR)[:-1]), without_source))
         self.assertIsNone(parse_word(101, atlas_fields(MeaningZH="")))
         self.assertIsNone(parse_word(101, atlas_fields(Word="")))
+
+    def test_reads_fields_by_name_and_ignores_unknown_or_deleted_fields(self):
+        self.assertEqual(parse_word(101, with_illustration(atlas_fields()), ILLUSTRATED_FIELDS),
+                         parse_word(101, atlas_fields()))
+        reordered = ["SourceId", "MeaningZH", "Word"]
+        word = parse_word(101, FIELD_SEPARATOR.join(["library", "图书馆", "library"]), reordered)
+        self.assertEqual((word["word"], word["source_id"], word["chinese_meaning"], word["example_en"]),
+                         ("library", "library", "图书馆", ""))
 
     def test_uses_us_when_uk_is_empty_and_allows_optional_content_to_be_empty(self):
         word = parse_word(101, atlas_fields(UK="", PartOfSpeech="", ExampleEN="", ExampleZH="", Topic=""))
@@ -114,12 +136,13 @@ class WordAtlasReaderTest(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db:
                 db.executescript("""
                     CREATE TABLE decks(id INTEGER PRIMARY KEY,name TEXT);
-                    CREATE TABLE notes(id INTEGER PRIMARY KEY,flds TEXT,tags TEXT);
+                    CREATE TABLE notes(id INTEGER PRIMARY KEY,mid INTEGER NOT NULL DEFAULT 1,flds TEXT,tags TEXT);
                     CREATE TABLE cards(id INTEGER PRIMARY KEY,nid INTEGER,did INTEGER,type INTEGER,queue INTEGER);
                     INSERT INTO decks VALUES(1,'Word Atlas');
                     INSERT INTO cards VALUES(1,101,1,2,-1),(2,102,1,0,0),(3,103,1,2,-1),(4,104,1,2,-1);
                 """)
-                db.executemany("INSERT INTO notes VALUES(?,?,?)", [
+                add_note_type(db)
+                db.executemany("INSERT INTO notes(id,flds,tags) VALUES(?,?,?)", [
                     (101, atlas_fields(Word="aeroplane", SourceId="aeroplane"),
                      " word_atlas::excluded word_atlas::canonical::airplane "),
                     (102, atlas_fields(Word="airplane", SourceId="airplane"), ""),
@@ -147,9 +170,10 @@ class WordAtlasReaderTest(unittest.TestCase):
                     writer.executescript("""
                         CREATE TABLE decks(id INTEGER PRIMARY KEY, name TEXT);
                         CREATE TABLE cards(id INTEGER PRIMARY KEY,nid INTEGER,did INTEGER,type INTEGER,queue INTEGER);
-                        CREATE TABLE notes(id INTEGER PRIMARY KEY,flds TEXT,tags TEXT NOT NULL DEFAULT '');
+                        CREATE TABLE notes(id INTEGER PRIMARY KEY,mid INTEGER NOT NULL DEFAULT 1,flds TEXT,tags TEXT NOT NULL DEFAULT '');
                         INSERT INTO cards VALUES(1,101,1,1,1),(2,102,1,0,0);
                     """)
+                    add_note_type(writer)
                     writer.executemany("INSERT INTO notes(id,flds) VALUES(?,?)", [(101, atlas_fields()), (102, atlas_fields(Word="new"))])
                     writer.commit()
                     reader = AnkiReader(str(path), "Word Atlas", 1)
@@ -176,12 +200,13 @@ class WordAtlasReaderTest(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db:
                 db.executescript("""
                     CREATE TABLE decks(id INTEGER PRIMARY KEY, name TEXT);
-                    CREATE TABLE notes(id INTEGER PRIMARY KEY, flds TEXT, tags TEXT NOT NULL DEFAULT '');
+                    CREATE TABLE notes(id INTEGER PRIMARY KEY, mid INTEGER NOT NULL DEFAULT 1, flds TEXT, tags TEXT NOT NULL DEFAULT '');
                     CREATE TABLE cards(id INTEGER PRIMARY KEY,nid INTEGER,did INTEGER,type INTEGER,queue INTEGER);
                     INSERT INTO decks VALUES(1,'Word Atlas'),(2,'Word Atlas::工作'),(3,'Other');
                     INSERT INTO cards VALUES(201,101,1,1,1),(202,101,1,2,2),(203,102,1,0,0),
                                             (204,103,2,2,2),(205,104,3,2,2);
                 """)
+                add_note_type(db)
                 db.executemany("INSERT INTO notes(id,flds) VALUES(?,?)", [
                     (101, atlas_fields()),
                     (102, atlas_fields(Word="unlearned")),
@@ -194,9 +219,41 @@ class WordAtlasReaderTest(unittest.TestCase):
                 words = reader.snapshot()
                 self.assertEqual([(w["word"], w["learned"]) for w in words],
                                  [("library", True), ("unlearned", False), ("commute", True)])
-                self.assertEqual(words[0]["illustration_file"], "wa_library_img.webp")
             finally:
                 reader.close()
+
+    def test_deck_stays_readable_after_illustration_is_deleted_in_anki(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "collection.anki2"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE decks(id INTEGER PRIMARY KEY, name TEXT);
+                    CREATE TABLE notes(id INTEGER PRIMARY KEY, mid INTEGER, flds TEXT, tags TEXT NOT NULL DEFAULT '');
+                    CREATE TABLE cards(id INTEGER PRIMARY KEY,nid INTEGER,did INTEGER,type INTEGER,queue INTEGER);
+                    INSERT INTO decks VALUES(1,'Word Atlas');
+                    INSERT INTO cards VALUES(201,101,1,2,2),(202,102,1,0,0);
+                """)
+                add_note_type(db, ILLUSTRATED_FIELDS, note_type=7)
+                db.executemany("INSERT INTO notes(id,mid,flds) VALUES(?,7,?)", [
+                    (101, with_illustration(atlas_fields())),
+                    (102, with_illustration(atlas_fields(Word="commute", MeaningZH="通勤", SourceId="commute"))),
+                ])
+                db.commit()
+                reader = AnkiReader(str(path), "Word Atlas", 1)
+                try:
+                    expected = [("library", "图书馆；藏书室", True), ("commute", "通勤", False)]
+                    self.assertEqual([(w["word"], w["chinese_meaning"], w["learned"]) for w in reader.snapshot()], expected)
+                    # Anki deletes the field from the note type and every note in one change.
+                    db.execute("DELETE FROM fields")
+                    add_note_type(db, note_type=7)
+                    db.execute("UPDATE notes SET flds=? WHERE id=101", (atlas_fields(),))
+                    db.execute("UPDATE notes SET flds=? WHERE id=102", (atlas_fields(Word="commute", MeaningZH="通勤", SourceId="commute"),))
+                    db.commit()
+                    words = reader.snapshot()
+                    self.assertEqual([(w["word"], w["chinese_meaning"], w["learned"]) for w in words], expected)
+                    self.assertNotIn("illustration_file", words[0])
+                finally:
+                    reader.close()
 
     @unittest.skipUnless((Path(__file__).resolve().parents[2] / "deck/anki_export/word-atlas/Word Atlas.apkg").is_file(),
                          "本地完整 Word Atlas APKG 不存在")
@@ -213,6 +270,8 @@ class WordAtlasReaderTest(unittest.TestCase):
                 db.execute("CREATE TABLE decks(id INTEGER PRIMARY KEY,name TEXT)")
                 decks = json.loads(db.execute("SELECT decks FROM col").fetchone()[0])
                 db.executemany("INSERT INTO decks VALUES(?,?)", [(int(key), value["name"]) for key, value in decks.items()])
+                for key, model in json.loads(db.execute("SELECT models FROM col").fetchone()[0]).items():
+                    add_note_type(db, [field["name"] for field in sorted(model["flds"], key=lambda field: field["ord"])], int(key))
                 db.execute("UPDATE cards SET type=1,queue=1 WHERE ord=0 AND nid IN (SELECT id FROM notes ORDER BY id LIMIT 2)")
                 db.commit()
             reader = AnkiReader(str(path), DEFAULT_DECK_NAME, DEFAULT_DECK_ID)

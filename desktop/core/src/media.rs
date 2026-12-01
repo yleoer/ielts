@@ -10,11 +10,7 @@ use serde_json::{json, Value};
 
 use crate::error::{ApiError, ApiResult};
 
-const KINDS: [(&str, &str); 3] = [
-    ("illustration", "illustration"),
-    ("audio_uk", "audio/uk"),
-    ("audio_us", "audio/us"),
-];
+const KINDS: [(&str, &str); 2] = [("audio_uk", "audio/uk"), ("audio_us", "audio/us")];
 
 #[derive(Deserialize)]
 struct Asset {
@@ -55,6 +51,7 @@ impl Media {
             if manifest.version.as_deref().is_some_and(|v| parse_version(v).is_none()) {
                 return Err("资源包版本号格式无效".into());
             }
+            // Other kinds in older packs (illustrations, example audio) are ignored.
             for assets in manifest.words.values_mut() {
                 assets.retain(|kind, _| KINDS.iter().any(|(known, _)| kind == known));
             }
@@ -141,9 +138,8 @@ impl Media {
                             format!("/api/media/source/{source}/{route}?v={}", self.install_id)
                         })
                     };
-                    let illustration = url("illustration", "illustration");
                     let mut audio = serde_json::Map::new();
-                    for (kind, route) in KINDS.iter().skip(1) {
+                    for (kind, route) in KINDS {
                         let value = url(kind, route);
                         if !value.is_empty() {
                             audio
@@ -155,7 +151,6 @@ impl Media {
                         .or_else(|| audio.get("us"))
                         .cloned()
                         .unwrap_or(json!(""));
-                    object.insert("illustration_url".into(), illustration.into());
                     object.insert("audio_url".into(), default_audio);
                     object.insert("audio_urls".into(), audio.into());
                 }

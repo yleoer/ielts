@@ -50,18 +50,23 @@ print("PASS /api/vocab 503 without Anki", flush=True)
 # Verify the packaged reader against an isolated modern Anki schema.
 import sqlite3
 from pathlib import Path
-from anki import AnkiReader, WORD_ATLAS_FIELDS
+from anki import AnkiReader, WORD_ATLAS_FIELDS, unicase
 collection = Path("/tmp/image-check/variants.anki2")
 with sqlite3.connect(collection) as db:
+    # Anki's field table needs its custom collation to be read at all.
+    db.create_collation("unicase", unicase)
     db.executescript("CREATE TABLE decks(id INTEGER PRIMARY KEY,name TEXT);"
-                     "CREATE TABLE notes(id INTEGER PRIMARY KEY,flds TEXT,tags TEXT);"
+                     "CREATE TABLE notes(id INTEGER PRIMARY KEY,mid INTEGER,flds TEXT,tags TEXT);"
                      "CREATE TABLE cards(id INTEGER PRIMARY KEY,nid INTEGER,did INTEGER,type INTEGER,queue INTEGER);"
+                     "CREATE TABLE fields(ntid integer NOT NULL,ord integer NOT NULL,name text NOT NULL COLLATE unicase,"
+                     "config blob NOT NULL,PRIMARY KEY(ntid,ord)) WITHOUT ROWID;"
                      "INSERT INTO decks VALUES(1,'Word Atlas');"
                      "INSERT INTO cards VALUES(1,101,1,2,-1),(2,102,1,0,0);")
+    db.executemany("INSERT INTO fields VALUES(1,?,?,x'')", enumerate(WORD_ATLAS_FIELDS))
     for note_id, word, tags in ((101, "aeroplane", " word_atlas::excluded word_atlas::canonical::airplane "),
                                 (102, "airplane", "")):
         fields = {"Word": word, "SourceId": word, "MeaningZH": "飞机"}
-        db.execute("INSERT INTO notes VALUES(?,?,?)", (note_id, "\x1f".join(fields.get(k, "") for k in WORD_ATLAS_FIELDS), tags))
+        db.execute("INSERT INTO notes VALUES(?,1,?,?)", (note_id, "\x1f".join(fields.get(k, "") for k in WORD_ATLAS_FIELDS), tags))
 reader = AnkiReader(str(collection), "Word Atlas", 1)
 try:
     assert [(w["source_id"], w["learned"]) for w in reader.snapshot()] == [("airplane", True)]

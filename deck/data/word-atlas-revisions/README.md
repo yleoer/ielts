@@ -12,7 +12,7 @@
 
 录音于 2026-11-06 使用本机 Windows `System.Speech.Synthesis.SpeechSynthesizer` 生成，声音 `Microsoft Zira Desktop`，语言 `en-US`，速率 `-1`，不作为 Word Atlas 原始录音署名。输入是应用修订表后的词头和两条英文例句；WAV 通过 FFmpeg 的 `libmp3lame -q:a 3` 转为 MP3。音频是可直接导出的生成资产，构建牌组或资源 ZIP 不需要 TTS、FFmpeg、联网或额外依赖。
 
-替代录音使用 `wa_<原 SourceId>_<类型>_revised.mp3`，保留稳定资源索引，同时避免覆盖旧录音和 Anki 对同名不同内容媒体的自动改名。插图复用原文件。
+替代录音使用 `wa_<原 SourceId>_<类型>_revised.mp3`，保留稳定资源索引，同时避免覆盖旧录音和 Anki 对同名不同内容媒体的自动改名。
 
 ## 更新已有 Anki
 

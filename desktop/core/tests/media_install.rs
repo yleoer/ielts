@@ -7,15 +7,15 @@ use cijian_core::api::{App, AppConfig, Request};
 use cijian_core::media_install::MediaManager;
 use serde_json::{json, Value};
 
-fn package(image: &[u8]) -> Vec<u8> {
-    versioned(image, json!("2026.11.19"))
+fn package(audio: &[u8]) -> Vec<u8> {
+    versioned(audio, json!("2026.11.19"))
 }
 
 /// A one-word package whose manifest carries `version` (`null` for a pre-versioning package).
-fn versioned(image: &[u8], version: Value) -> Vec<u8> {
+fn versioned(audio: &[u8], version: Value) -> Vec<u8> {
     let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let mut manifest = json!({"format": 1, "words": {"library": {"illustration": {
-        "file": "wa_library_img.webp"}}}});
+    let mut manifest = json!({"format": 1, "words": {"library": {"audio_uk": {
+        "file": "wa_library_uk.mp3"}}}});
     if !version.is_null() {
         manifest["version"] = version;
     }
@@ -23,7 +23,7 @@ fn versioned(image: &[u8], version: Value) -> Vec<u8> {
         ("manifest.json", manifest.to_string().into_bytes()),
         ("CONTENT_LICENSE.md", b"CC BY 4.0".to_vec()),
         ("ATTRIBUTION.txt", b"Word Atlas contributors".to_vec()),
-        ("wa_library_img.webp", image.to_vec()),
+        ("wa_library_uk.mp3", audio.to_vec()),
     ] {
         archive
             .start_file(name, zip::write::SimpleFileOptions::default())
@@ -50,15 +50,15 @@ fn importing_switches_live_and_persists_while_bad_replacement_keeps_previous_pac
     upload(&manager, &package(b"first")).unwrap();
     assert_eq!(manager.status()["phase"], "ready");
     assert_eq!(
-        manager.current().read("library", "illustration").unwrap().1,
+        manager.current().read("library", "audio/uk").unwrap().1,
         b"first"
     );
     let old = manager.current(); // in-flight readers may keep the old ZIP open on Windows.
     upload(&manager, &package(b"second")).unwrap();
     assert_eq!(manager.status()["phase"], "ready");
-    assert_eq!(old.read("library", "illustration").unwrap().1, b"first");
+    assert_eq!(old.read("library", "audio/uk").unwrap().1, b"first");
     assert_eq!(
-        manager.current().read("library", "illustration").unwrap().1,
+        manager.current().read("library", "audio/uk").unwrap().1,
         b"second"
     );
     for bytes in [b"not zip".to_vec(), b"PK incomplete archive".to_vec()] {
@@ -68,7 +68,7 @@ fn importing_switches_live_and_persists_while_bad_replacement_keeps_previous_pac
         assert_eq!(status["installed"], true);
         assert!(!status["error"].as_str().unwrap().is_empty());
         assert_eq!(
-            manager.current().read("library", "illustration").unwrap().1,
+            manager.current().read("library", "audio/uk").unwrap().1,
             b"second"
         );
     }
@@ -76,7 +76,7 @@ fn importing_switches_live_and_persists_while_bad_replacement_keeps_previous_pac
     assert_eq!(
         reopened
             .current()
-            .read("library", "illustration")
+            .read("library", "audio/uk")
             .unwrap()
             .1,
         b"second"
@@ -141,8 +141,8 @@ fn resource_api_keeps_queue_attempts_and_updates_media_urls_after_import() {
         "/api/practice/queue?session_id=media&limit=1",
         vec![],
     );
-    assert_eq!(queue["items"][0]["illustration_url"], "");
-    let bytes = package(b"api image");
+    assert_eq!(queue["items"][0]["audio_url"], "");
+    let bytes = package(b"api audio");
     let id = call(
         "POST",
         "/api/resources/upload",
@@ -166,14 +166,14 @@ fn resource_api_keeps_queue_attempts_and_updates_media_urls_after_import() {
         "/api/resources/urls",
         json!({"ids": [41]}).to_string().into_bytes(),
     );
-    assert!(urls[0]["illustration_url"]
+    assert!(urls[0]["audio_urls"]["uk"]
         .as_str()
         .unwrap()
-        .starts_with("/api/media/source/library/illustration"));
+        .starts_with("/api/media/source/library/audio/uk"));
     assert_eq!(
-        app.handle(&Request::new("GET", "/api/media/41/illustration", vec![]))
+        app.handle(&Request::new("GET", "/api/media/41/audio/uk", vec![]))
             .body,
-        b"api image"
+        b"api audio"
     );
     // Resource management does not reissue or expire the question currently being answered.
     let result = app.store.submit(&json!({"attempt_id": queue["items"][0]["attempt_id"], "session_id": "media", "user_input": "library", "duration_ms": 1000, "reviewed_at": "2026-11-03T01:00:01Z"}));
@@ -195,7 +195,7 @@ fn damaged_install_record_does_not_prevent_text_practice() {
 fn accepts_resource_packages_with_extra_personal_notes() {
     let dir = tempfile::tempdir().unwrap();
     let manager = MediaManager::new(Some(dir.path()));
-    let mut archive = zip::ZipWriter::new_append(std::io::Cursor::new(package(b"image"))).unwrap();
+    let mut archive = zip::ZipWriter::new_append(std::io::Cursor::new(package(b"audio"))).unwrap();
     archive
         .start_file("README.txt", zip::write::SimpleFileOptions::default())
         .unwrap();
@@ -203,8 +203,8 @@ fn accepts_resource_packages_with_extra_personal_notes() {
     upload(&manager, &archive.finish().unwrap().into_inner()).unwrap();
     assert_eq!(manager.status()["phase"], "ready");
     assert_eq!(
-        manager.current().read("library", "illustration").unwrap().1,
-        b"image"
+        manager.current().read("library", "audio/uk").unwrap().1,
+        b"audio"
     );
 }
 
@@ -212,7 +212,7 @@ fn accepts_resource_packages_with_extra_personal_notes() {
 fn imports_need_a_version_no_older_than_the_installed_package() {
     let dir = tempfile::tempdir().unwrap();
     let manager = MediaManager::new(Some(dir.path()));
-    let image = |m: &Arc<MediaManager>| m.current().read("library", "illustration").unwrap().1;
+    let audio = |m: &Arc<MediaManager>| m.current().read("library", "audio/uk").unwrap().1;
     let error = upload(&manager, &versioned(b"legacy", Value::Null)).unwrap_err().to_string();
     assert!(error.contains("缺少版本号"), "{error}");
     assert_eq!(manager.status()["installed"], false);
@@ -223,12 +223,12 @@ fn imports_need_a_version_no_older_than_the_installed_package() {
     let error = upload(&manager, &versioned(b"october", json!("2026.10.30"))).unwrap_err().to_string();
     assert!(error.contains("低于已安装的 2026.11.19"), "{error}");
     assert_eq!(manager.status()["phase"], "error");
-    assert_eq!(image(&manager), b"november", "the installed package stays active");
+    assert_eq!(audio(&manager), b"november", "the installed package stays active");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "zip")).count(), 1,
                "the rejected ZIP is removed");
 
     upload(&manager, &versioned(b"rebuilt", json!("2026.11.19"))).unwrap();
-    assert_eq!(image(&manager), b"rebuilt", "the same version can be reinstalled");
+    assert_eq!(audio(&manager), b"rebuilt", "the same version can be reinstalled");
     upload(&manager, &versioned(b"second build", json!("2026.11.19.2"))).unwrap();
     upload(&manager, &versioned(b"december", json!("2026.12.1"))).unwrap();
     assert_eq!(MediaManager::new(Some(dir.path())).status()["version"], "2026.12.1", "the version survives a restart");
@@ -243,7 +243,7 @@ fn a_package_installed_before_versioning_keeps_working_until_replaced() {
     let manager = MediaManager::new(Some(dir.path()));
     let status = manager.status();
     assert_eq!((status["installed"].clone(), status["version"].clone()), (json!(true), Value::Null));
-    assert_eq!(manager.current().read("library", "illustration").unwrap().1, b"legacy");
+    assert_eq!(manager.current().read("library", "audio/uk").unwrap().1, b"legacy");
     upload(&manager, &versioned(b"any", json!("2026.1.1"))).unwrap();
     assert_eq!(manager.status()["version"], "2026.1.1");
     assert!(!dir.path().join("old.zip").exists());
