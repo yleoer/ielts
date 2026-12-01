@@ -33,4 +33,4 @@ Installers and the APK are published on GitHub Releases. See [desktop/README.md]
 
 ## Deck
 
-`deck/` builds the 7,298-word Anki deck from a local [Word Atlas](https://github.com/designfuchen/word-atlas) checkout with `genanki` (one English-to-Chinese card per word, with illustrations and UK/US audio) and exports the pronunciation pack for the apps. See [Word Atlas deck](docs/deck/word-atlas.md).
+`deck/` builds the 7,298-word Anki deck from a local [Word Atlas](https://github.com/designfuchen/word-atlas) checkout with `genanki` (one English-to-Chinese card per word, with UK/US audio) and exports the pronunciation pack for the apps. See [Word Atlas deck](docs/deck/word-atlas.md).

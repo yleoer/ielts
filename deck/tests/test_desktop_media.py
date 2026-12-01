@@ -67,7 +67,7 @@ class DesktopMediaTests(unittest.TestCase):
         self.assertEqual(contents["CONTENT_LICENSE.md"],
                          (self.source / "CONTENT_LICENSE.md").read_bytes())
         self.assertIn("Word Atlas contributors", contents["ATTRIBUTION.txt"].decode("utf-8"))
-        self.assertNotIn(b"excluded", b"".join(contents.values()), "illustrations and example audio stay out")
+        self.assertNotIn(b"excluded", b"".join(contents.values()), "images and example audio stay out")
         export(self.source, self.output)
         self.assertEqual(self.contents()["manifest.json"], manifest_bytes)
         second = self.root / "second"
@@ -108,11 +108,11 @@ class DesktopMediaTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.output.iterdir()}, before)
 
 
-    def test_repack_sets_the_version_and_drops_illustrations_of_older_packs(self):
+    def test_repack_sets_the_version_and_keeps_only_pronunciations_of_older_packs(self):
         self.media("audio/uk", "library.mp3", b"uk")
         export(self.source, self.output)
         original = self.contents()
-        # A pack made before illustrations were left out.
+        # Packs made before 2026.11.30 also carried an image per word.
         older = self.root / "older.zip"
         manifest = json.loads(original["manifest.json"])
         manifest["words"]["library"]["illustration"] = {"file": "wa_library_img.webp"}

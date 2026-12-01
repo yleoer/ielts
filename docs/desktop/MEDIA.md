@@ -2,8 +2,6 @@
 
 这是个人自用项目。英、美单词读音单独分发为 `cijian-media.zip`，不随 Windows 安装包和 APK，发布在 GitHub Releases 的 `media-<版本>` 标签下（约 114MB）。服务器地址和令牌直接在“同步”面板配置，资源 ZIP 在“设置 → 读音”中导入或更换。没有资源包也能先练习文字，不提供网络下载功能。
 
-2026.11.30 起资源包不再包含插图：练习页不显示插图（避免靠图片记词），统计页也不用，插图约占原包 300MB 中的 185MB。应用仍能导入带插图的旧包，只是不使用插图；Anki 牌组的插图不受影响。
-
 同步服务器只提供词库和作答日志。资源按 Word Atlas 的稳定 `SourceId` 定位，导入不会修改学习记录。练习输入框旁的喇叭按钮（作答前点击即记为忘记，答案仍隐藏，可凭读音再拼一次）、显示后的英文答案与错题回顾，以及统计词库/日历明细中的单词可点击播放读音：先英音，结束后间隔 500 毫秒再播美音。可播放文字不显示下划线或悬停读音提示。只在点击时读取音频，再次点击重新播放；缺少一种口音时只播已有口音，无读音时不提供播放。切题、关闭统计明细、隐藏或离开页面时停止。
 
 ## 生成
@@ -16,7 +14,7 @@
 
 默认只生成 `desktop/media/cijian-media.zip`（已被 Git 忽略），可用 `--output` 指定目录。`--version` 指定资源包版本，默认当天日期，例如 `2026.11.19`；同一天需要再出一版时用 `2026.11.19.2`。
 
-没有 Word Atlas 源项目、只需给已有资源包换版本号时，用 `--repack` 复制读音和授权文件，改清单里的版本，并去掉旧包里的插图（同时从清单删除）：
+没有 Word Atlas 源项目、只需给已有资源包换版本号时，用 `--repack` 复制读音和授权文件，改清单里的版本，并去掉读音以外的文件（同时从清单删除）：
 
 ```bash
 .venv/bin/python -X utf8 deck/scripts/export_desktop_media.py --repack cijian-media.zip --version 2026.11.19
@@ -45,7 +43,7 @@ ZIP 包含 `manifest.json`、媒体和 `CONTENT_LICENSE.md`、`ATTRIBUTION.txt`�
 }
 ```
 
-导出只写 `audio_uk`、`audio_us`；应用读取时还认 `illustration`（旧包），忽略额外的例句音频，不生成对应 URL，也不计入安装数量。单词与录音来自 [Word Atlas](https://github.com/designfuchen/word-atlas)，资源署名为 **Word Atlas contributors — CC BY 4.0**；内容不改写，只改文件名。
+导出只写 `audio_uk`、`audio_us`；应用读取时也只认这两类，旧包里的其他类型（如例句音频）忽略，不生成对应 URL，也不计入安装数量。单词与录音来自 [Word Atlas](https://github.com/designfuchen/word-atlas)，资源署名为 **Word Atlas contributors — CC BY 4.0**；内容不改写，只改文件名。
 
 ## 版本
 
@@ -55,7 +53,7 @@ ZIP 包含 `manifest.json`、媒体和 `CONTENT_LICENSE.md`、`ATTRIBUTION.txt`�
 - 版本低于已安装的包时拒绝，提示两个版本号，已安装的包保持启用；同版本可以重新导入。
 - 版本校验之前导入的旧包没有版本号，照常使用，设置里显示“未标注版本”，之后可换成任何带版本的包。
 
-设置“读音”显示已安装的读音段数及版本（来自 `/api/resources/status` 的 `version`；旧包里的插图不计入）。版本只用于防止误装回旧包，不参与媒体 URL 的缓存键，缓存键仍是每次安装的 UUID。
+设置“读音”显示已安装的读音段数及版本（来自 `/api/resources/status` 的 `version`）。版本只用于防止误装回旧包，不参与媒体 URL 的缓存键，缓存键仍是每次安装的 UUID。
 
 旧版桌面端（0.5.0 及以前）忽略清单中的 `version`，也能导入带版本的新包。
 
@@ -92,7 +90,6 @@ gh release create media-2026.11.30 desktop/media/cijian-media.zip --target maste
 | `POST /api/resources/finish?id=…` | 完成复制并启用资源 |
 | `POST /api/resources/cancel?id=…` | 取消未完成的上传 |
 | `POST /api/resources/urls` | `{ids}` 刷新当前词条媒体 URL，不重新出题 |
-| `GET /api/media/source/<SourceId>/illustration?v=<版本>` | 本地插图；词条的 `illustration_url` 指向它 |
 | `GET /api/media/source/<SourceId>/audio/<类型>?v=<版本>` | `uk/us`，只为存在的类型生成 URL；当前词库外的历史单词也按 SourceId 读取 |
 | `GET /api/media/source/<SourceId>/audio` | 默认发音，优先英音，否则美音；原有 note id 媒体路径仍可读取 |
 

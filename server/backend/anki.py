@@ -8,7 +8,7 @@ import sqlite3
 import threading
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 from urllib.parse import quote
 
 
@@ -16,24 +16,15 @@ FIELD_SEPARATOR = "\x1f"
 EXCLUDED_TAG = "word_atlas::excluded"
 CANONICAL_TAG_PREFIX = "word_atlas::canonical::"
 HTML_TAG_PATTERN = re.compile(r"<[^>]*>")
-IMAGE_EXTENSIONS = {".webp", ".png", ".jpg", ".jpeg", ".gif", ".avif"}
 WORD_ATLAS_FIELDS = (
     "Word", "UK", "US", "PartOfSpeech", "MeaningZH", "MeaningEN", "MoreSenses",
     "ExampleEN", "ExampleZH", "IELTSExampleEN", "IELTSExampleZH", "Collocations",
-    "Tip", "Extra", "CEFR", "Topic", "Illustration", "AudioUK", "AudioUS",
+    "Tip", "Extra", "CEFR", "Topic", "AudioUK", "AudioUS",
     "AudioExample", "AudioIELTS", "SourceId",
 )
-
-
-class _IllustrationParser(HTMLParser):
-    def __init__(self, markup: str):
-        super().__init__(convert_charrefs=True)
-        self.filename = ""
-        self.feed(markup)
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "img" and not self.filename:
-            self.filename = dict(attrs).get("src") or ""
+# A note type is read as Word Atlas when it keeps these. Other fields may be deleted in Anki,
+# and fields this list does not name (such as an old Illustration) are ignored.
+REQUIRED_FIELDS = frozenset({"Word", "MeaningZH", "SourceId"})
 
 
 class _ChineseSensesParser(HTMLParser):
@@ -84,12 +75,10 @@ class _ChineseSensesParser(HTMLParser):
             self._sense[self._field].append(data)
 
 
-def illustration_filename(markup: str) -> str:
-    """The local image named by the Illustration field, or "" for paths, URLs and other types."""
-    filename = _IllustrationParser(markup).filename
-    if not filename or filename.startswith(".") or any(char in filename for char in "/\\:\x00"):
-        return ""
-    return filename if Path(filename).suffix.lower() in IMAGE_EXTENSIONS else ""
+def unicase(left: str, right: str) -> int:
+    """Anki's case-insensitive collation; its `fields` table cannot be read without it."""
+    left, right = left.casefold(), right.casefold()
+    return (left > right) - (left < right)
 
 
 def clean_field(value: str) -> str:
@@ -98,11 +87,13 @@ def clean_field(value: str) -> str:
     return html.unescape(value).strip()
 
 
-def parse_word(note_id: int, raw_fields: str) -> dict[str, Any] | None:
+def parse_word(note_id: int, raw_fields: str,
+               field_names: Sequence[str] = WORD_ATLAS_FIELDS) -> dict[str, Any] | None:
+    """Map fields by their note type's names; Word Atlas fields the type lacks read as empty."""
     fields = raw_fields.split(FIELD_SEPARATOR)
-    if len(fields) != len(WORD_ATLAS_FIELDS):
+    if len(fields) != len(field_names) or not REQUIRED_FIELDS.issubset(field_names):
         return None
-    values = dict(zip(WORD_ATLAS_FIELDS, fields))
+    values = dict.fromkeys(WORD_ATLAS_FIELDS, "") | dict(zip(field_names, fields))
     word = {
         "id": note_id,
         "source_id": clean_field(values["SourceId"]),
@@ -114,7 +105,6 @@ def parse_word(note_id: int, raw_fields: str) -> dict[str, Any] | None:
         "example_cn": clean_field(values["ExampleZH"]),
         "category": clean_field(values["Topic"]),
         "cefr": clean_field(values["CEFR"]).upper(),
-        "illustration_file": illustration_filename(values["Illustration"]),
     }
     if not word["word"] or not word["chinese_meaning"]:
         return None
@@ -142,6 +132,7 @@ class AnkiReader:
         uri_path = quote(self.db_path.resolve().as_posix(), safe="/:\\")
         for suffix in ("?mode=ro", "?mode=ro&immutable=1"):
             db = sqlite3.connect(f"file:{uri_path}{suffix}", uri=True, check_same_thread=False, timeout=5)
+            db.create_collation("unicase", unicase)
             try:
                 # Reading the schema is the first access that actually opens the file.
                 db.execute("SELECT 1 FROM sqlite_master LIMIT 1")
@@ -163,7 +154,7 @@ class AnkiReader:
         return exact + children or [deck_id]
 
     def snapshot(self) -> list[dict[str, Any]]:
-        """Non-excluded deck words with `learned` and illustration names (format 1).
+        """Non-excluded deck words with `learned` (format 1).
 
         The parsed list is cached until the collection changes; callers must not mutate it.
         """
@@ -172,22 +163,25 @@ class AnkiReader:
             # data_version also notices commits still in a live collection's WAL.
             version = self.db.execute("PRAGMA data_version").fetchone()[0]
             if version != self._version:
+                field_names: dict[int, list[str]] = {}
+                for note_type, name in self.db.execute("SELECT ntid, name FROM fields ORDER BY ntid, ord"):
+                    field_names.setdefault(note_type, []).append(name)
                 rows = self.db.execute(f"""
-                    SELECT n.id, n.flds, n.tags, c.learned FROM notes n JOIN (
+                    SELECT n.id, n.mid, n.flds, n.tags, c.learned FROM notes n JOIN (
                         SELECT nid, MAX(type >= 1 OR queue >= 2) AS learned FROM cards
                         WHERE did IN ({placeholders}) GROUP BY nid
                     ) c ON c.nid = n.id
                     ORDER BY n.id
                 """, self.deck_ids).fetchall()
                 words, learned_aliases = [], set()
-                for note_id, fields, raw_tags, learned in rows:
+                for note_id, note_type, fields, raw_tags, learned in rows:
                     tags = set(raw_tags.split())
                     if EXCLUDED_TAG in tags:
                         if learned:
                             learned_aliases.update(tag[len(CANONICAL_TAG_PREFIX):] for tag in tags
                                                    if tag.startswith(CANONICAL_TAG_PREFIX))
                         continue
-                    if word := parse_word(int(note_id), fields):
+                    if word := parse_word(int(note_id), fields, field_names.get(note_type, ())):
                         words.append({**word, "learned": bool(learned)})
                 for word in words:
                     if word["source_id"] in learned_aliases:

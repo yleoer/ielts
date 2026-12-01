@@ -30,7 +30,7 @@ TOPICS = {
 FIELDS = (
     "Word", "UK", "US", "PartOfSpeech", "MeaningZH", "MeaningEN", "MoreSenses",
     "ExampleEN", "ExampleZH", "IELTSExampleEN", "IELTSExampleZH", "Collocations",
-    "Tip", "Extra", "CEFR", "Topic", "Illustration", "AudioUK", "AudioUS",
+    "Tip", "Extra", "CEFR", "Topic", "AudioUK", "AudioUS",
     "AudioExample", "AudioIELTS", "SourceId",
 )
 MODEL_ID = 1548670924
@@ -42,7 +42,6 @@ LEECH_THRESHOLD = 8
 LEECH_ACTION = 0  # Suspend the card after tagging it as a leech.
 STUDY_TIMES = {"morning": "07:00", "afternoon_commute": "17:00", "bedtime": "23:00"}
 MEDIA_SPECS = (
-    ("Illustration", "img", ".webp", 1, "img"),
     ("AudioUK", "audio/uk", ".mp3", 2, "uk"),
     ("AudioUS", "audio/us", ".mp3", 4, "us"),
     ("AudioExample", "audio/ex", ".mp3", 8, "ex"),
@@ -201,8 +200,7 @@ def copy_media(entry: dict, flags: int, atlas: Path, output: Path) -> tuple[dict
             continue
         filename = item["filename"]
         shutil.copy2(item["source"], output / filename)
-        result[field] = (f'<img src="{filename}" alt="词义插画">'
-                         if kind == "img" else f"[sound:{filename}]")
+        result[field] = f"[sound:{filename}]"
     return result, report
 
 

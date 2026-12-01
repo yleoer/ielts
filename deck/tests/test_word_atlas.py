@@ -131,7 +131,6 @@ class ContentTests(unittest.TestCase):
             self.assertEqual((output / "wa_test_uk.mp3").read_bytes(), b"uk")
             self.assertEqual((output / "wa_test_us.mp3").read_bytes(), b"us")
             self.assertNotEqual(fields["AudioUK"], fields["AudioUS"])
-            self.assertEqual(fields["Illustration"], "")
             self.assertEqual(fields["AudioExample"], "")
             self.assertEqual(sum(item["available"] for item in report), 2)
             undeclared, _ = atlas.copy_media(entry(), 0, root / "source", output)
@@ -265,8 +264,8 @@ class PackageTests(unittest.TestCase):
                     genanki, chevron = atlas.load_genanki(Path("D:/me/genanki"))
                     for (guid, raw), word_id in zip(rows, TEST_IDS):
                         self.assertEqual(guid, genanki.guid_for("word-atlas:v1", word_id))
-                        for match in re.finditer(r'src="([^"]+)"|\[sound:([^\]]+)\]', raw):
-                            self.assertIn(match.group(1) or match.group(2), media_by_name)
+                        for match in re.finditer(r'\[sound:([^\]]+)\]', raw):
+                            self.assertIn(match.group(1), media_by_name)
                         fields = dict(zip(atlas.FIELDS, raw.split("\x1f")))
                         front = render_anki_template(model["tmpls"][0]["qfmt"], fields, chevron)
                         back = render_anki_template(model["tmpls"][0]["afmt"], fields, chevron)
@@ -274,7 +273,7 @@ class PackageTests(unittest.TestCase):
                         self.assertNotIn(fields["MeaningZH"], front)
                         self.assertNotIn("<img", front)
                         self.assertIn(html.unescape(fields["MeaningZH"]), html.unescape(back))
-                        self.assertIn("<img", back)
+                        self.assertNotIn("<img", back)
                     models, configs, decks = connection.execute("SELECT models, dconf, decks FROM col").fetchone()
                     model = json.loads(models)[str(atlas.MODEL_ID)]
                     self.assertEqual(len(model["tmpls"]), 1)

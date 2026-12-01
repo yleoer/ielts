@@ -21,7 +21,7 @@ pub fn at(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> Time {
 
 pub fn word(source: &str, id: i64, learned: bool) -> Value {
     json!({"id": id, "source_id": source, "word": source, "chinese_meaning": "释义", "category": "思维", "cefr": "B2",
-           "part_of_speech": "n.", "learned": learned, "illustration_file": ""})
+           "part_of_speech": "n.", "learned": learned})
 }
 
 pub struct Env {

@@ -1,15 +1,15 @@
 # Word Atlas Anki 牌组
 
-完整牌组使用 `D:/me/word-atlas-main` 的词库与媒体，通过 `D:/me/genanki` 的 Python 源码生成。最终名称为 **Word Atlas**，保留已确认的插画设计。
+完整牌组使用 `D:/me/word-atlas-main` 的词库与媒体，通过 `D:/me/genanki` 的 Python 源码生成。最终名称为 **Word Atlas**。卡片不含图片，只凭文字和读音回忆。
 
 ## 成品
 
 文件：`deck/anki_export/word-atlas/Word Atlas.apkg`。
 
 - 7,298 条笔记、7,298 张英→汉卡，其中 31 张重复词卡带过滤标签并暂停，保留 7,267 个可学词条。
-- 7,298 幅插画；英音 7,294 条，美音和日常例句朗读各 7,298 条，第二例句朗读 1,014 条。
-- 字体、完整授权随包提供，共 30,205 个媒体/授权文件；4 个改变读音的词使用新的美音与例句录音，不再引用旧英音。
-- 文件大小以 `build-report.json` 中的 `package_bytes` 为准，约 565 MiB。
+- 英音 7,294 条，美音和日常例句朗读各 7,298 条，第二例句朗读 1,014 条。
+- 字体、完整授权随包提供，共 22,907 个媒体/授权文件；4 个改变读音的词使用新的美音与例句录音，不再引用旧英音。
+- 文件大小以 `build-report.json` 中的 `package_bytes` 为准。
 - 牌组目录另保留 SHA-256 文件、`build-report.json` 和 `CONTENT_LICENSE.md`。
 
 笔记按源 JSON 顺序生成，首词 library，末词 profess。每词一张卡，新卡位置设为 1–7,298；实际学习顺序受 Anki 调度影响。话题与 CEFR 同时保存为标签。CEFR 是词库估计分级，并非官方雅思分数。
@@ -30,13 +30,13 @@
 | `fam` / `syn` / `ant` / `note` | 原始数据与稳定字段保留，不在卡面展示 |
 | `topic` / `cefr` | 融入词头或题面，不另设顶部栏与横线 |
 
-仅生成英→汉卡：正面显示词头、英美音标与播放按钮，回忆中文释义。背面保留插画、全部义项、双语例句、搭配与用法提醒；“在语境里记住”先显示英文例句，中文译文默认折叠，可通过“查看中文”逐条展开。卡面移除品牌标题、引导语、页脚及“再多学一点”。
+仅生成英→汉卡：正面显示词头、英美音标与播放按钮，回忆中文释义。背面保留全部义项、双语例句、搭配与用法提醒；“在语境里记住”先显示英文例句，中文译文默认折叠，可通过“查看中文”逐条展开。卡面移除品牌标题、引导语、页脚及“再多学一点”。
 
-英文词头、释义、例句、搭配、词性和音标统一使用 Comic Sans MS，缺少时回退 Segoe UI、Arial 和系统无衬线字体。词头采用正常字重、自然字距，便于辨认拼写。卡片采用响应式 HTML/CSS；中文译文使用原生 `details` / `summary` 折叠，不依赖 JavaScript 或联网字体。媒体按 `wa_<id>_uk.mp3`、`wa_<id>_us.mp3`、`wa_<id>_ex.mp3`、`wa_<id>_ex2.mp3`、`wa_<id>_img.webp` 扁平命名，避免 Anki 中相同 basename 覆盖。已文档化媒体同时校验索引位与文件；缺失媒体省略。
+英文词头、释义、例句、搭配、词性和音标统一使用 Comic Sans MS，缺少时回退 Segoe UI、Arial 和系统无衬线字体。词头采用正常字重、自然字距，便于辨认拼写。卡片采用响应式 HTML/CSS；中文译文使用原生 `details` / `summary` 折叠，不依赖 JavaScript 或联网字体。媒体按 `wa_<id>_uk.mp3`、`wa_<id>_us.mp3`、`wa_<id>_ex.mp3`、`wa_<id>_ex2.mp3` 扁平命名，避免 Anki 中相同 basename 覆盖。已文档化媒体同时校验索引位与文件；缺失媒体省略。
 
 ## 重新生成
 
-应用（Windows 与 Android）通过 `scripts/export_desktop_media.py` 单独生成 `cijian-media.zip`，只包含英美单词读音（不含插图和两类例句朗读，应用不显示插图）、SourceId/文件名清单及授权，不生成逐文件 SHA 或整包 `.sha256`。无需生成 APKG，资源不随桌面安装包，首次设置时与服务器配置一起选择本地 ZIP 导入，之后可更换；没有下载功能。两种导出共用 `generate_word_atlas.media_report` 的选择与命名规则，见 [独立媒体资源包](../desktop/MEDIA.md)。
+应用（Windows 与 Android）通过 `scripts/export_desktop_media.py` 单独生成 `cijian-media.zip`，只包含英美单词读音（不含两类例句朗读）、SourceId/文件名清单及授权，不生成逐文件 SHA 或整包 `.sha256`。无需生成 APKG，资源不随桌面安装包，首次设置时与服务器配置一起选择本地 ZIP 导入，之后可更换；没有下载功能。两种导出共用 `generate_word_atlas.media_report` 的选择与命名规则，见 [独立媒体资源包](../desktop/MEDIA.md)。
 
 以下命令在本机的仓库根目录执行，使用本地 Python 虚拟环境；测试约定见 `AGENTS.md`。
 
@@ -104,10 +104,10 @@ FSRS 开关、目标保留率和优化参数属于客户端个人调度设置，
 
 测试覆盖内容转义、例句译文折叠结构、缺失媒体、文件名冲突、完整模式名称及源顺序、每词唯一英→汉卡片及模型模板、实际 APKG/SQLite/媒体引用，以及从旧学习配置升级时保留笔记、卡片数据和全部媒体。包级测试需要本机两个源仓库，缺失时明确 skip。本流程不修改 `server/`，Python 测试不需要 gcc。
 
-完整成品为 7,298 条笔记、7,298 张英→汉卡，其中 31 张过滤卡暂停。ZIP CRC 与 SQLite 完整性、笔记顺序、GUID、卡片方向和新卡位置由包级测试验证；30,202 个内容媒体全部被引用，另含三个字体/授权文件。选项组名为 Word Atlas、牌组描述为空、学习步骤和排序保留。已有集合的标签、暂停及词头通过官方集合 API 更新，本轮实际更新前保留备份，并核对原有卡片调度与复习日志不变。
+完整成品为 7,298 条笔记、7,298 张英→汉卡，其中 31 张过滤卡暂停。ZIP CRC 与 SQLite 完整性、笔记顺序、GUID、卡片方向和新卡位置由包级测试验证；22,904 个内容媒体全部被引用，另含三个字体/授权文件。选项组名为 Word Atlas、牌组描述为空、学习步骤和排序保留。已有集合的标签、暂停及词头通过官方集合 API 更新，本轮实际更新前保留备份，并核对原有卡片调度与复习日志不变。
 
 ## 授权与设计
 
-原始词库、插画与录音来自 [Word Atlas](https://github.com/designfuchen/word-atlas)：**Word Atlas contributors — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**。导出中应用本地词形与用法修订，增加 HTML 排版及目标词强调；4 个改词头的词另外提供 Microsoft Zira Desktop 合成美音与例句录音，来源见修订目录。源项目说明内容由 AI 生成、未经逐条人工审校。Fraunces 使用 SIL OFL 1.1，完整许可随包提供。
+原始词库与录音来自 [Word Atlas](https://github.com/designfuchen/word-atlas)：**Word Atlas contributors — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**。导出中应用本地词形与用法修订，增加 HTML 排版及目标词强调；4 个改词头的词另外提供 Microsoft Zira Desktop 合成美音与例句录音，来源见修订目录。源项目说明内容由 AI 生成、未经逐条人工审校。Fraunces 使用 SIL OFL 1.1，完整许可随包提供。
 
 前端参考 [Impeccable](https://github.com/pbakaus/impeccable) 的设计规范。卡片设计约定见 [word-atlas-surface.md](word-atlas-surface.md)，实现说明见 [DESIGN.md](../../deck/templates/word-atlas/DESIGN.md)。

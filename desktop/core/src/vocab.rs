@@ -9,7 +9,6 @@ pub struct Word {
     pub note_id: i64,
     pub source_id: String,
     pub learned: bool,
-    pub illustration_file: String,
     /// Fields returned to the page, same shape as `anki.parse_word`.
     pub data: Map<String, Value>,
 }
@@ -45,15 +44,10 @@ pub fn parse_snapshot(value: &Value) -> ApiResult<Vec<Word>> {
         }
         let source_id = required_text(&data, "source_id", index)?.trim().to_string();
         let learned = data.remove("learned").and_then(|v| v.as_bool()).unwrap_or(false);
-        let illustration_file = match data.remove("illustration_file") {
-            Some(Value::String(v)) => v,
-            _ => String::new(),
-        };
         // The app resolves media against its locally installed SourceId manifest, never the server.
-        data.insert("illustration_url".into(), Value::String(String::new()));
         data.remove("audio_url");
         data.remove("audio_urls");
-        Ok(Word { note_id, source_id, learned, illustration_file, data })
+        Ok(Word { note_id, source_id, learned, data })
     }).collect()
 }
 

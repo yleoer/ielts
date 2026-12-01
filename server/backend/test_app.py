@@ -23,18 +23,19 @@ def make_anki_db(path: Path, word_count: int = 1) -> None:
     db.executescript(
         """
         CREATE TABLE decks(id INTEGER PRIMARY KEY, name TEXT);
-        CREATE TABLE notes(id INTEGER PRIMARY KEY, flds TEXT, tags TEXT NOT NULL DEFAULT '');
+        CREATE TABLE notes(id INTEGER PRIMARY KEY, mid INTEGER NOT NULL DEFAULT 1, flds TEXT, tags TEXT NOT NULL DEFAULT '');
         CREATE TABLE cards(id INTEGER PRIMARY KEY, nid INTEGER, did INTEGER, type INTEGER, queue INTEGER);
+        CREATE TABLE fields(ntid INTEGER, ord INTEGER, name TEXT, PRIMARY KEY(ntid, ord));
         INSERT INTO decks(id,name) VALUES(1,'Word Atlas');
         INSERT INTO cards(id,nid,did,type,queue) VALUES(201,101,1,1,1);
         """
     )
+    db.executemany("INSERT INTO fields VALUES(1,?,?)", enumerate(WORD_ATLAS_FIELDS))
     fields = {name: "" for name in WORD_ATLAS_FIELDS}
     fields.update({"Word": "abandon", "UK": "/əˈbændən/", "US": "/əˈbændən/",
                    "PartOfSpeech": "v.", "MeaningZH": "放弃", "MeaningEN": "To leave behind.",
                    "ExampleEN": "Never <mark>abandon</mark> hope.", "ExampleZH": "永不放弃希望。",
                    "Topic": "思维", "CEFR": "B2", "SourceId": "abandon",
-                   "Illustration": '<img src="wa_abandon_img.webp">',
                    "AudioUK": "[sound:wa_abandon_uk.mp3]"})
     db.execute("INSERT INTO notes(id,flds) VALUES(?,?)", (101, FIELD_SEPARATOR.join(fields[name] for name in WORD_ATLAS_FIELDS)))
     for index in range(1, word_count):
@@ -78,7 +79,7 @@ class ServerTest(unittest.TestCase):
     def test_only_health_vocabulary_and_sync_remain(self):
         self.assertEqual(self.client.get("/api/health").json, {"success": True, "status": "ok"})
         for path in ("/", "/stats.html", "/login", "/api/config", "/api/practice/queue", "/api/stats/overview",
-                     "/api/memory/optimization", "/api/media/101/illustration", "/assets/style.css"):
+                     "/api/memory/optimization", "/api/media/101/audio", "/assets/style.css"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 404, path)
             self.assertEqual(response.json["success"], False)
@@ -93,7 +94,6 @@ class ServerTest(unittest.TestCase):
         words = {word["source_id"]: word for word in data["words"]}
         self.assertEqual(list(words), ["abandon", "word-ab", "word-ac"])
         self.assertEqual([word["learned"] for word in words.values()], [True, True, False])
-        self.assertEqual(words["abandon"]["illustration_file"], "wa_abandon_img.webp")
         self.assertEqual(words["abandon"]["chinese_senses"][0]["chinese_meaning"], "放弃")
         self.state.reader.close()
         self.state.reader = None
