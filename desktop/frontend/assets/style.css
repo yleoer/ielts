@@ -110,6 +110,15 @@ ul { margin: 0; padding: 0; list-style: none; }
 .result-save-status { margin: 12px 0 20px; color: var(--secondary); text-align: center; }
 .progress-count { min-width: 52px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .progress-count .muted { font-weight: 400; }
+.review-goal { color: var(--secondary); font-variant-numeric: tabular-nums; }
+.review-goal.is-reached { color: var(--success); font-weight: 600; }
+.results-sheet .review-goal { text-align: center; margin: -12px 0 20px; }
+.session-progress .review-goal { white-space: nowrap; }
+@media (max-width: 520px) {
+    .session-progress { flex-wrap: wrap; }
+    .session-progress .progress-track { flex-basis: 100%; order: 1; }
+    .session-progress .progress-accuracy { margin-left: auto; }
+}
 .progress-track { height: 3px; flex: 1; overflow: hidden; border-radius: 999px; background: var(--track); }
 .progress-track > div { height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms ease-out; }
 .progress-accuracy { color: var(--secondary); white-space: nowrap; }
@@ -358,6 +367,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .settings-row + .settings-row { border-top: 1px solid var(--line); }
 .settings-row > :nth-child(n + 3) { grid-column: 1 / -1; }
 .settings-label { min-width: 0; font-size: 14px; }
+.settings-row select { min-width: 96px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; }
 .settings-help { color: var(--secondary); font-size: 12px; line-height: 1.6; }
 .settings-row .error-message { margin-top: 4px; }
 .settings-row .button { margin-top: 0; }

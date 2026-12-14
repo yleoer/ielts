@@ -23,7 +23,7 @@ POST /api/practice/attempts 是唯一正式练习写入入口。attempt_id 幂�
 
 GET /api/stats/overview 仅返回累计作答次数、当前连续学习天数和有效时长，不再计算已移除指标的会话数和累计正确率；vocabulary-progress、vocabulary-words 提供完整词库进度与明细，word-errors 提供逐次答错记录。日历和自然月图表使用下述专用接口。
 
-`GET /api/memory/summary` 及练习队列的 summary 仅提供 `total,due_count,new_available,new_today,next_due`，用于练习进度、可用新词和下次复习时间。不再生成七天预报或重复计算当前练习池的掌握分布；完整词库的学习/掌握数量由 vocabulary-progress 计算。
+`GET /api/memory/summary` 及练习队列的 summary 仅提供 `total,due_count,new_available,new_today,reviewed_today,next_due`，用于练习进度、可用新词和下次复习时间。`reviewed_today` 按北京时间统计当日作答时间晚于该词首次学习时间的不同词数，包含已合并的其他设备记录和自由练习等模式的复习。不再生成七天预报或重复计算当前练习池的掌握分布；完整词库的学习/掌握数量由 vocabulary-progress 计算。
 
 旧 `/api/stats/heatmap`、`/api/stats/accuracy-trend`、`/api/memory/forecast-words` 已删除，返回 404。未来复习日期和历史学习明细统一由 calendar/calendar-words 提供。
 

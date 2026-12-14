@@ -36,7 +36,7 @@
 | `learning_steps` | 1 分钟、10 分钟 |
 | `relearning_steps` | 10 分钟 |
 | `enable_fuzzing` | 开启；随机数取自 SHA-256(`attempt_id`)，重放结果可复现 |
-| 每轮正式作答数量 | 按当前可练词数决定，队列为空时完成 |
+| 每轮正式作答数量 | 从到期词开始时默认最多 20 题，可调或不限，到期词用尽即结算。从新词开始时练到队列为空 |
 | 每日新词数量 | 当前词池中所有尚未开始的词，不设上限 |
 | 每轮自由练习数量 | 全部词池中随机抽取最多 20 个不同词，不足时全部取出 |
 
@@ -65,7 +65,7 @@
 
 ## 接口
 
-本地路由 `GET /api/practice/queue`、`POST /api/practice/attempts` 和 `GET /api/memory/summary` 分别提供动态队列、逐题保存和记忆统计，路径与 JSON 沿用网页版。队列响应不返回 `session_limit`；`summary.new_available` 为全部尚未开始词数，`new_today` 为北京时间当天已引入新词数。正式队列默认每次一道，不限制每轮总数；自由模式默认及最多返回 20 道带作答编号的题，显式 `limit` 可进一步缩小批量。
+本地路由 `GET /api/practice/queue`、`POST /api/practice/attempts` 和 `GET /api/memory/summary` 分别提供动态队列、逐题保存和记忆统计，路径与 JSON 沿用网页版。队列响应不返回 `session_limit`；`summary.new_available` 为全部尚未开始词数，`new_today` 为北京时间当天已引入新词数。`reviewed_today` 为北京时间当天复习过的不同词数，排除各词的首次学习记录。正式队列默认每次一道，由前端控制分批和目标提示；自由模式默认及最多返回 20 道带作答编号的题，显式 `limit` 可进一步缩小批量。
 
 ## 参数优化
 

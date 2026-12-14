@@ -70,6 +70,26 @@
                         </div>
                     </section>
 {% endif %}
+                    <section class="settings-group" aria-labelledby="setup-review-title">
+                        <h3 id="setup-review-title" class="settings-caption">复习计划</h3>
+                        <div class="settings-card">
+                            <div class="settings-row">
+                                <label for="review-batch" class="settings-label">每轮复习数量</label>
+                                <select id="review-batch" v-model.number="reviewBatchSize" @change="saveReviewSettings">
+                                    <option v-for="size in [10, 20, 30, 50]" :key="size" :value="size">{{ size }} 个</option>
+                                    <option :value="0">不限</option>
+                                </select>
+                            </div>
+                            <div class="settings-row">
+                                <label for="review-goal" class="settings-label">每日复习目标</label>
+                                <select id="review-goal" v-model.number="dailyReviewGoal" @change="saveReviewSettings" aria-describedby="review-goal-help">
+                                    <option v-for="goal in [10, 20, 30, 40, 50, 60, 80, 100, 150, 200, 300]" :key="goal" :value="goal">{{ goal }} 个</option>
+                                    <option :value="0">关闭</option>
+                                </select>
+                                <p id="review-goal-help" class="settings-help">每天每个词只计一次，首次学习不计入。达标后可以继续复习。</p>
+                            </div>
+                        </div>
+                    </section>
                     <section class="settings-group" aria-labelledby="setup-resources-title">
                         <h3 id="setup-resources-title" class="settings-caption">读音</h3>
                         <div class="settings-card">
