@@ -337,6 +337,17 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         Ok(db.query_row("SELECT COUNT(*) FROM word_memory WHERE date(first_review,'+8 hours')=?", [day], |r| r.get(0))?)
     }
 
+    // Merged reviews share first_review with local history, even without a local practice item.
+    fn reviewed_today(db: &Connection, now: Time) -> ApiResult<i64> {
+        let midnight = now.with_timezone(&shanghai()).date_naive().and_hms_opt(0, 0, 0).unwrap();
+        let start = midnight.and_local_timezone(shanghai()).unwrap().to_utc();
+        Ok(db.query_row(
+            "SELECT COUNT(DISTINCT r.word_key) FROM word_reviews r JOIN word_memory m ON m.word_key=r.word_key
+             WHERE r.reviewed_at>=? AND r.reviewed_at<? AND r.reviewed_at>m.first_review",
+            params![time_text(start), time_text(start + TimeDelta::days(1))], |r| r.get(0),
+        )?)
+    }
+
     /// Returns ordered keys (due learning → due review → fresh) and the summary.
     fn plan(db: &Connection, words: &[(String, &Word)], states: &HashMap<String, MemoryRow>, now: Time) -> ApiResult<(Vec<String>, Value)> {
         let (mut learning, mut review, mut fresh, mut future) = (vec![], vec![], vec![], vec![]);
@@ -356,6 +367,7 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         let summary = json!({
             "total": words.len(), "due_count": learning.len() + review.len(),
             "new_available": fresh.len(), "new_today": Self::new_today(db, now)?,
+            "reviewed_today": Self::reviewed_today(db, now)?,
             "next_due": future.iter().min(),
         });
         Ok(([learning, review, fresh].concat(), summary))
@@ -389,6 +401,9 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         if !(1..=100).contains(&session_id.chars().count()) {
             return Err(ApiError::bad("需要有效的 session_id"));
         }
+        // A review round stops before fresh words, with the same submission rules as scheduled.
+        let due_only = mode == "due";
+        let mode = if due_only { "scheduled" } else { mode };
         if !["scheduled", "free", "difficult", "stale"].contains(&mode) {
             return Err(ApiError::bad("无效练习模式"));
         }
@@ -418,6 +433,9 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
             let word = lookup[key.as_str()];
             let mut item = word.data.clone();
             let row = states.get(key);
+            if due_only && row.is_none() {
+                break;
+            }
             let memory = match row {
                 Some(row) => Self::describe_row(&inner.active.srs, row, now)?,
                 None => json!({"status": "new", "is_due": false}),

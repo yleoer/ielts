@@ -93,6 +93,40 @@ fn actual_fsrs_learning_relearning_and_mastery() {
 }
 
 #[test]
+fn due_queue_stops_before_fresh_words_but_keeps_the_full_summary() {
+    let f = Fixture::new();
+    f.store.import_vocabulary(words(vec![word("apple", 1), word("banana", 2)])).unwrap();
+    let first = f.store.submit(&f.payload(&f.question(), "", 1000)).unwrap();
+    f.set(due(&first));
+    let batch = f.store.queue("test", Some(20), "due").unwrap();
+    assert_eq!(batch["items"].as_array().unwrap().len(), 1);
+    assert_eq!(batch["items"][0]["word"], "apple");
+    f.store.submit(&f.payload(&batch["items"][0], "apple", 1000)).unwrap();
+    let done = f.store.queue("test", None, "due").unwrap();
+    assert_eq!(done["items"], json!([]));
+    assert_eq!(done["summary"]["new_available"], 1);
+    assert_eq!(f.question()["word"], "banana");
+}
+
+#[test]
+fn daily_reviews_exclude_first_learning_and_count_each_word_once_per_beijing_day() {
+    let f = Fixture::new();
+    let first = f.store.submit(&f.payload(&f.question(), "", 1000)).unwrap();
+    assert_eq!(f.store.summary().unwrap()["reviewed_today"], 0);
+    f.set(due(&first));
+    let again = f.store.submit(&f.payload(&f.question(), "", 1000)).unwrap();
+    f.set(due(&again));
+    assert_eq!(f.store.queue("test", None, "scheduled").unwrap()["summary"]["reviewed_today"], 1);
+    f.store.submit(&f.payload(&f.question(), "", 1000)).unwrap();
+    f.set(Utc.with_ymd_and_hms(2026, 10, 29, 15, 59, 59).unwrap());
+    assert_eq!(f.store.summary().unwrap()["reviewed_today"], 1);
+    f.advance(TimeDelta::seconds(1));
+    assert_eq!(f.store.summary().unwrap()["reviewed_today"], 0);
+    f.store.submit(&f.payload(&f.question(), "apple", 1000)).unwrap();
+    assert_eq!(f.store.summary().unwrap()["reviewed_today"], 1);
+}
+
+#[test]
 fn again_repeats_only_when_due() {
     let f = Fixture::new();
     let response = f.store.submit(&f.payload(&f.question(), "", 7000)).unwrap();

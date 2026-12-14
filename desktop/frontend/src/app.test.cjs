@@ -688,6 +688,101 @@ test('conflict offers recovery without changing local counts', async () => {
 });
 
 // More than the old 20-word round: formal practice runs until the queue is empty.
+function scheduledReviews(due, fresh = 0) {
+    const h = harness();
+    let saved = 0, issued = 0;
+    h.context.axios.get = async (url, { params } = {}) => {
+        const remaining = Math.max(due - saved, 0);
+        const summary = { total: due + fresh, due_count: remaining, new_available: fresh, reviewed_today: saved };
+        if (url.endsWith('/memory/summary')) return { data: { data: summary } };
+        assert.equal(params.limit, 1);
+        assert.equal(params.mode, h.app.attemptedTotal ? 'due' : 'scheduled');
+        const items = remaining || (fresh && params.mode === 'scheduled')
+            ? [{ word: 'apple', attempt_id: ++issued, memory: { is_due: remaining > 0 } }] : [];
+        return { data: { data: { items, summary } } };
+    };
+    h.context.axios.post = async (url, payload) => {
+        saved++;
+        return { data: { data: { is_correct: payload.user_input === 'apple' } } };
+    };
+    return h;
+}
+
+test('review batches stop at 20 and can continue beyond the daily goal or rest', async () => {
+    const { app } = scheduledReviews(300, 50);
+    await app.fetchWords();
+    for (let round = 0; round < 3; round++) {
+        assert.equal(app.attemptedTotal, 0);
+        for (let i = 0; i < 20; i++) {
+            assert.equal(app.progressTotal, 20);
+            assert.equal(app.progressCurrent, i + 1);
+            assert.equal(app.currentWord.attempt_id, round * 20 + i + 1);
+            assert.equal(app.reviewedToday, round * 20 + i);
+            await app.submitInput('apple');
+            await app.nextWord();
+        }
+        await settle();
+        assert.equal(app.isFinished, true);
+        assert.equal(app.currentWord, null);
+        assert.equal(app.summary.due_count, 300 - (round + 1) * 20);
+        assert.equal(app.goalReached, round === 2);
+        assert.equal(app.resultActionLabel, '继续复习 20 个');
+        if (round === 2) assert.match(app.goalText, /目标已达成/);
+        await app.continuePlan();
+    }
+    assert.equal(app.currentWord.attempt_id, 61);
+    await app.skipWord();
+    app.quitPractice();
+    await app.returnToPlan();
+    assert.equal(app.isIdle, true);
+    assert.equal(app.reviewedToday, 61);
+    assert.equal(app.planReady, true);
+});
+
+test('review batch waits for correction, then a short final round stops before fresh words', async () => {
+    const { app } = scheduledReviews(11, 5);
+    app.reviewBatchSize = 10;
+    await app.fetchWords();
+    for (let i = 0; i < 9; i++) {
+        await app.submitInput('apple');
+        await app.nextWord();
+    }
+    await app.skipWord();
+    assert.equal(app.showAnswer, true);
+    assert.equal(app.isFinished, false);
+    await app.nextWord();
+    await settle();
+    assert.equal(app.resultActionLabel, '继续复习 1 个');
+    assert.equal(app.mistakePracticeWords.length, 1);
+    await app.refreshPageData();
+    assert.equal(app.progressTotal, 1);
+    assert.equal(app.attemptedTotal, 0);
+    await app.submitInput('apple');
+    await app.nextWord();
+    assert.equal(app.isFinished, true);
+    assert.equal(app.resultActionLabel, '开始学习');
+    await app.continuePlan();
+    assert.equal(app.isReviewRound, false);
+    assert.equal(app.progressTotal, 5);
+});
+
+test('review preferences persist, including unlimited rounds and a hidden goal', async () => {
+    const h = scheduledReviews(300, 5);
+    h.app.reviewBatchSize = 0;
+    h.app.dailyReviewGoal = 0;
+    h.app.saveReviewSettings();
+    const app = h.mount();
+    await app.fetchWords();
+    assert.equal(app.progressTotal, 300);
+    assert.equal(app.goalText, '');
+    assert.equal(app.goalReached, false);
+    app.reviewBatchSize = 30;
+    app.dailyReviewGoal = 100;
+    app.saveReviewSettings();
+    assert.equal(h.mount().reviewBatchSize, 30);
+    assert.equal(h.mount().dailyReviewGoal, 100);
+});
+
 test('formal practice completes all 25 available words when the queue empties', async () => {
     const count = 25;
     const h = harness();
