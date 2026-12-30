@@ -104,8 +104,10 @@
                         </template>
                         <template v-else>
                             <h2>暂无可练习单词</h2>
-                            <p>先在 Anki 学习单词，再同步词库。</p>
-                            <div class="button-row"><button type="button" class="button button-primary" @click="openSyncModal">同步 Anki</button></div>
+                            <template v-if="needsVocabularySync">
+                                <p>先在 Anki 学习单词，再同步词库。</p>
+                                <div class="button-row"><button type="button" class="button button-primary" @click="openSyncModal">同步 Anki</button></div>
+                            </template>
                         </template>
                     </div>
                 </section>

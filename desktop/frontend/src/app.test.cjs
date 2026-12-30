@@ -1079,6 +1079,29 @@ test('saving the first server syncs and then loads practice', async () => {
     assert.ok(order.indexOf('/sync/now') < order.indexOf('fetchWords'), order.join(','));
 });
 
+test('an empty practice pool only prompts for sync before the first vocabulary snapshot', async () => {
+    const { app, context } = harness();
+    app.words = [];
+    app.summary = { total: 0 };
+    const time = '2026-12-30T01:00:00Z';
+    const status = { last_sync_at: time, last_anki_sync_at: null, after_words: 0, history: [] };
+    context.axios.get = async url => ({ data: { data: url.endsWith('/sync/status') ? status : app.summary } });
+    assert.equal(app.needsVocabularySync, false, 'do not flash the prompt while status is unknown');
+    await app.refreshSyncSummary();
+    assert.equal(app.needsVocabularySync, true, 'answer sync alone does not download vocabulary');
+
+    context.axios.post = async () => ({ data: { data: { ...status, last_anki_sync_at: time } } });
+    await app.syncNow();
+    assert.equal(app.summary.total, 0);
+    assert.equal(app.needsVocabularySync, false, 'manual sync with zero learned words');
+
+    status.last_anki_sync_at = time;
+    await app.loadSyncStatus();
+    assert.equal(app.needsVocabularySync, false);
+    await app.refreshSyncSummary();
+    assert.equal(app.needsVocabularySync, false, 'background refresh keeps the empty state quiet');
+});
+
 test('changing the server in sync keeps a blank token and does not reset practice', async () => {
     const h = harness();
     const calls = serverStub(h, { configured: true });
