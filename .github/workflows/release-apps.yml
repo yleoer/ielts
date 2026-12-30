@@ -1,18 +1,23 @@
 name: 词间安装包（Windows 与 Android）
 
+# Runs only when a PR is merged; a PR closed without merging skips every job.
 on:
-  push:
-    branches: ["**"]
+  pull_request:
+    types: [closed]
+    branches: [master]
     paths:
       - "desktop/**"
       - ".github/workflows/release-apps.yml"
-  workflow_dispatch:
 
 permissions:
   contents: write
 
+env:
+  MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+
 jobs:
   windows:
+    if: github.event.pull_request.merged == true
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -20,6 +25,8 @@ jobs:
       release_id: ${{ steps.build.outputs.releaseId }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MERGE_SHA }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -53,7 +60,8 @@ jobs:
         with:
           projectPath: desktop
           args: --bundles nsis -- --locked
-          tagName: ${{ github.ref == 'refs/heads/master' && steps.version.outputs.new == 'true' && format('desktop-v{0}', steps.version.outputs.version) || '' }}
+          tagName: ${{ steps.version.outputs.new == 'true' && format('desktop-v{0}', steps.version.outputs.version) || '' }}
+          releaseCommitish: ${{ env.MERGE_SHA }}
           releaseName: 词间 v${{ steps.version.outputs.version }}
           releaseBody: ${{ steps.version.outputs.notes }}
           releaseDraft: true
@@ -68,17 +76,14 @@ jobs:
             desktop/target/release/bundle/nsis/*.sig
           if-no-files-found: error
           retention-days: 14
-      # Branch builds still upload the installer for testing, then flag a PR that would not release.
-      - name: 核对 PR 已升版本号
-        if: github.ref != 'refs/heads/master' && steps.version.outputs.new != 'true'
-        run: |
-          Write-Output "::error::桌面版本 ${{ steps.version.outputs.version }} 已发布。每个桌面端 PR 就是一次发布：用 desktop/scripts/version.py --set 升版本号，并在 desktop/CHANGELOG.md 写这一版的更新说明。"
-          exit 1
 
   android:
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MERGE_SHA }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -157,10 +162,10 @@ jobs:
           retention-days: 14
 
   # One desktop PR is one release for both platforms: the Windows job creates the draft,
-  # this job adds the APK and publishes it, which creates the desktop-v tag on this commit.
+  # this job adds the APK and publishes it, which creates the desktop-v tag on the merge commit.
   release:
     needs: [windows, android]
-    if: github.ref == 'refs/heads/master' && needs.windows.outputs.new == 'true'
+    if: needs.windows.outputs.new == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

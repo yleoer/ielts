@@ -20,9 +20,9 @@
 
 2. 更新说明。在 [`desktop/CHANGELOG.md`](../../desktop/CHANGELOG.md) 最上面加一节 `## <版本号>`，写给使用者看。这一节就是 GitHub Release 的正文，也是程序内“设置 → 软件更新”显示的新版说明；那里按纯文本显示，所以只用列表，不加粗、不加标题。
 
-推送前可在本机核对：`python3 desktop/scripts/version.py --check-release` 会对照远程已发布的 `desktop-v*` 标签，打印版本、是否为新版本（`new=true`）以及读到的更新说明。版本低于已发布的最新版，或新版本在 CHANGELOG 中没有对应一节时直接报错。
+合并前在本机核对（GitHub 上没有 PR 构建，不会提醒漏升版本号）：`python3 desktop/scripts/version.py --check-release` 会对照远程已发布的 `desktop-v*` 标签，打印版本、是否为新版本（`new=true`）以及读到的更新说明。版本低于已发布的最新版，或新版本在 CHANGELOG 中没有对应一节时直接报错。
 
-发布前先按 [桌面端测试](TESTING.md) 完成本轮相关测试，包括 Linux 上的真实窗口测试和 Windows 上的手工检查。PR 的 Windows 与 Android 构建通过后合并到 master，同一工作流随即构建并发布，不需要再开升版本号的 PR，也不需要手动打标签。
+发布前先按 [桌面端测试](TESTING.md) 完成本轮相关测试，包括 Linux 上的真实窗口测试和 Windows 上的手工检查。通过后把 PR 合并到 master，工作流随即构建并发布，不需要再开升版本号的 PR，也不需要手动打标签。
 
 只改同步服务器或仓库其他部分、不触及 `desktop/` 的 PR 不会触发桌面工作流，也就不需要升版本。
 
@@ -32,18 +32,19 @@
 
 - `windows`：Windows x64 runner 构建简体中文 NSIS 安装包。安装器与卸载器固定使用简体中文（NSIS `SimpChinese`），图标复用程序的 `app/icons/icon.ico`，由 `app/tauri.conf.json` 的 `bundle.windows.nsis` 配置。
 - `android`：Ubuntu runner 用 `tauri android build --apk --target aarch64` 构建 arm64 APK，按 secrets 签名（缺少签名 secrets 时直接失败），产出 `Cijian_<版本>_android-arm64.apk` 和程序检查更新用的 `latest-android.json`（`version`、`notes`、`url`）。
-- `release`：只在 master 且版本为新版本时运行，等前两个任务都成功后，把 APK 与 `latest-android.json` 上传到 `windows` 任务创建的 Release 草稿，再发布并设为 latest。
+- `release`：只在版本为新版本时运行，等前两个任务都成功后，把 APK 与 `latest-android.json` 上传到 `windows` 任务创建的 Release 草稿，再发布并设为 latest。
 
 两个构建任务都先运行 `version.py --check-release`：版本高于所有已发布的 `desktop-v*` 标签即为新版本，并读出 CHANGELOG 中这一版的说明。
 
-| 触发方式 | 结果 |
-| --- | --- |
-| 分支上桌面代码或工作流变化（PR 构建） | 构建签名安装包与 APK，保存 Actions artifact，保留 14 天；版本号仍是已发布的版本时，Windows 任务最后一步失败，提示升版本号 |
-| 合并到 master，且版本是新版本 | 构建、创建 Release 草稿（正文为 CHANGELOG 这一节，后附自动生成的 PR 链接），上传安装包、签名、`latest.json`、APK 与 `latest-android.json`，全部成功后发布并设为 latest；发布时在该提交上创建 `desktop-v<版本>` 标签 |
-| 合并到 master，但版本已发布 | 只构建 artifact，不发布 |
-| Actions 页面手动运行 | 与所选分支推送时相同；在 master 上运行可重试一次失败的发布 |
+只有 PR 合并到 master 才会构建：推送分支、开 PR、直接推送 master 都不触发，也不能在 Actions 页面手动运行。关闭而不合并的 PR 会留下一条全部跳过的运行记录，不占用 runner。构建和标签都使用合并后的提交（`merge_commit_sha`）。
 
-本工作流与 Docker 工作流独立。只有发布成功才会更新应用的下载源；分支构建不会让已安装程序升级。失败构建留下的草稿不会成为公开更新，也不会创建标签，修好后在 Actions 页面重新运行 master 的那次构建即可。
+| 合并的 PR | 结果 |
+| --- | --- |
+| 改动桌面代码或本工作流，且版本是新版本 | 构建、创建 Release 草稿（正文为 CHANGELOG 这一节，后附自动生成的 PR 链接），上传安装包、签名、`latest.json`、APK 与 `latest-android.json`，全部成功后发布并设为 latest；发布时在该提交上创建 `desktop-v<版本>` 标签 |
+| 改动桌面代码或本工作流，但版本已发布 | 只构建 artifact（保留 14 天），不发布 |
+| 没有改动 `desktop/` 和本工作流 | 不触发 |
+
+本工作流与 Docker 工作流独立。只有发布成功才会更新应用的下载源。失败构建留下的草稿不会成为公开更新，也不会创建标签。偶发失败（如网络）在 Actions 页面对那次运行点“Re-run jobs”；需要改代码或工作流时，再合并一个修复 PR，版本尚未发布就不用再升。
 
 首个已发布版本为 `0.1.0`，标签为 `desktop-v0.1.0`；0.7.1 起改为合并即发布，此前的版本靠手动推送标签发布；0.8.0 起同时发布 Android APK，标签仍为 `desktop-v<版本>`。每次发布递增版本；不要重新打包覆盖已经公开的同版本安装包。
 

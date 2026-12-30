@@ -60,7 +60,7 @@ docker compose logs --tail=100 typing-practice
 
 此操作只更新同步服务，无需重启 `anki-sync`。仅执行 `restart` 不会应用新的镜像或环境变量。升级前建议备份整个 `data/stats/`。
 
-GitHub Actions 自动部署仅修改镜像标签、拉取镜像和重建练习容器，**不会同步服务器 Compose 文件或 `.env`**；以上准备需单独完成。推送到远端 `master` 后才会触发镜像构建，并在部署密钥已配置时执行部署。
+GitHub Actions 自动部署仅修改镜像标签、拉取镜像和重建练习容器，**不会同步服务器 Compose 文件或 `.env`**；以上准备需单独完成。改动后端的 PR 合并到 `master` 后才会触发镜像构建，并在部署密钥已配置时执行部署。
 
 ## 排障
 
