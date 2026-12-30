@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 import zipfile
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -31,6 +32,33 @@ def entry():
             "ex": [{"en": "A test & another test.", "zh": "一个测试。"}],
             "cefr": "B2", "topic": "education", "col": [], "fam": [],
             "syn": [], "ant": [], "tip": "", "note": ""}
+
+
+class StudyOrderTests(unittest.TestCase):
+    def test_full_schedule(self):
+        entries = [{"id": f"{level}-{i}", "cefr": level}
+                   for level, count in zip(atlas.LEVELS, (782, 1030, 1458, 2122, 1602, 273))
+                   for i in range(count)]
+        ordered = atlas.study_order(entries)
+        self.assertEqual(ordered, atlas.study_order(entries[::-1]))
+        self.assertCountEqual([e["id"] for e in ordered], [e["id"] for e in entries])
+        expected = [
+            (156, (5, 4, 3, 2, 1, 0)), (1, (2, 7, 3, 2, 1, 0)),
+            (66, (0, 6, 5, 3, 1, 0)), (1, (0, 3, 8, 3, 1, 0)),
+            (92, (0, 0, 7, 5, 2, 1)), (1, (0, 0, 5, 7, 2, 1)),
+            (126, (0, 0, 0, 9, 5, 1)), (1, (0, 0, 0, 6, 8, 1)),
+            (17, (0, 0, 0, 0, 12, 3)), (1, (0, 0, 0, 0, 13, 2)),
+            (22, (0, 0, 0, 0, 15, 0)), (1, (0, 0, 0, 0, 7, 0)),
+        ]
+        batches = []
+        for start in range(0, len(ordered), 15):
+            counts = Counter(e["cefr"] for e in ordered[start:start + 15])
+            batches.append(tuple(counts[level] for level in atlas.LEVELS))
+        self.assertEqual(batches, [ratio for count, ratio in expected for _ in range(count)])
+
+    def test_only_c2_remaining(self):
+        entries = [{"id": str(i), "cefr": "C2"} for i in range(17)]
+        self.assertEqual(len(atlas.study_order(entries)), 17)
 
 
 class ContentTests(unittest.TestCase):
@@ -76,7 +104,11 @@ class ContentTests(unittest.TestCase):
             summary = atlas.configure_study_plan(connection.cursor())
             configs, updated_decks = connection.execute("SELECT dconf,decks FROM col").fetchone()
         preset = json.loads(configs)[str(atlas.CONFIG_ID)]
+        self.assertEqual(summary["preset_id"], 1958430019)
+        self.assertEqual(preset["id"], summary["preset_id"])
         self.assertEqual(preset["new"]["delays"], [10])
+        self.assertEqual(preset["new"]["perDay"], 15)
+        self.assertEqual(summary["new_cards_per_day"], 15)
         self.assertEqual(preset["lapse"]["delays"], [10])
         self.assertEqual(preset["lapse"]["leechFails"], 8)
         self.assertEqual(preset["lapse"]["leechAction"], 0)
@@ -137,30 +169,42 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(undeclared["AudioUK"], "")
 
 
-@unittest.skipUnless(Path("D:/me/word-atlas-main/dist/atlas/index.json").is_file()
-                     and Path("D:/me/genanki/genanki/__init__.py").is_file(),
-                     "需要本地 Word Atlas 和 genanki 源仓库")
+GENANKI = Path("D:/me/genanki")
+if not GENANKI.is_dir():
+    GENANKI = SCRIPT.parents[2] / ".venv/atlas-build"
+SOURCE = Path("D:/me/word-atlas-main")
+FROM_EXPORT = not (SOURCE / "dist/atlas/index.json").is_file()
+if FROM_EXPORT:
+    SOURCE = SCRIPT.parents[2] / "apkg-generator/anki_export/word-atlas"
+
+
+@unittest.skipUnless((GENANKI / "genanki/__init__.py").is_file()
+                     and (not FROM_EXPORT or (SOURCE / "entries.json").is_file()),
+                     "需要本地 genanki 及 Word Atlas 源仓库或完整导出目录")
 class PackageTests(unittest.TestCase):
-    def test_revised_package_preserves_guids_and_suspends_excluded_cards(self):
+    def generate_selection(self, output, ids):
+        return atlas.generate(SOURCE, GENANKI, output, ids, from_export=FROM_EXPORT)
+
+    def test_revised_package_preserves_guids_and_omits_excluded_cards(self):
         ids = ["aeroplane", "airplane", "colour", "windscreen"]
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
-            report = atlas.generate(Path("D:/me/word-atlas-main"), Path("D:/me/genanki"), output, ids)
+            report = self.generate_selection(output, ids)
             self.assertEqual(report["excluded_cards"], 1)
             with zipfile.ZipFile(report["package"]) as package:
                 package.extract("collection.anki2", output)
                 media = json.loads(package.read("media"))
                 with closing(sqlite3.connect(output / "collection.anki2")) as db:
-                    genanki, _ = atlas.load_genanki(Path("D:/me/genanki"))
+                    genanki, _ = atlas.load_genanki(GENANKI)
                     notes = db.execute("SELECT guid,flds,tags,queue FROM notes JOIN cards ON notes.id=cards.nid ORDER BY notes.id").fetchall()
-                    for source_id, (guid, raw, tags, queue) in zip(ids, notes):
+                    self.assertEqual(len(notes), 3)
+                    self.assertFalse(any(name.startswith("wa_aeroplane_") for name in media.values()))
+                    for source_id, (guid, raw, tags, queue) in zip(ids[1:], notes):
                         fields = dict(zip(atlas.FIELDS, raw.split("\x1f")))
                         self.assertEqual(fields["SourceId"], source_id)
                         self.assertEqual(guid, genanki.guid_for("word-atlas:v1", source_id))
-                        self.assertEqual(queue, -1 if source_id == "aeroplane" else 0)
-                        if source_id == "aeroplane":
-                            self.assertIn("word_atlas::excluded", tags.split())
-                            self.assertIn("word_atlas::canonical::airplane", tags.split())
+                        self.assertEqual(queue, 0)
+                        self.assertNotIn("word_atlas::excluded", tags.split())
                         if source_id == "colour":
                             self.assertEqual(fields["Word"], "color")
                         if source_id == "windscreen":
@@ -172,8 +216,7 @@ class PackageTests(unittest.TestCase):
     def test_study_plan_upgrade_preserves_cards_notes_and_media(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
-            report = atlas.generate(Path("D:/me/word-atlas-main"), Path("D:/me/genanki"),
-                                    output, ["library", "sustainable"])
+            report = self.generate_selection(output, ["library", "sustainable"])
             package_path = Path(report["package"])
             with zipfile.ZipFile(package_path) as package:
                 members = {name: package.read(name) for name in package.namelist()}
@@ -181,11 +224,12 @@ class PackageTests(unittest.TestCase):
             database.write_bytes(members["collection.anki2"])
             with closing(sqlite3.connect(database)) as connection:
                 configs = json.loads(connection.execute("SELECT dconf FROM col").fetchone()[0])
-                configs[str(atlas.CONFIG_ID)]["name"] = "Word Atlas · 手动播放"
-                configs[str(atlas.CONFIG_ID)]["new"]["delays"] = [1, 10]
-                configs[str(atlas.CONFIG_ID)]["newMix"] = 0
+                legacy = configs.pop(str(atlas.CONFIG_ID))
+                legacy.update(id=1958430018, name="Word Atlas · 手动播放", newMix=0)
+                legacy["new"].update(perDay=10, delays=[10, 300])
+                configs[str(legacy["id"])] = legacy
                 decks = json.loads(connection.execute("SELECT decks FROM col").fetchone()[0])
-                decks[str(atlas.DECK_ID)]["desc"] = "旧描述"
+                decks[str(atlas.DECK_ID)].update(conf=legacy["id"], desc="旧描述")
                 connection.execute("UPDATE col SET decks = ?, dconf = ?", (json.dumps(decks), json.dumps(configs)))
                 connection.execute("UPDATE cards SET reps = 3, ivl = 5 WHERE id = (SELECT min(id) FROM cards)")
                 connection.commit()
@@ -206,6 +250,8 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT * FROM cards ORDER BY id").fetchall(), before_cards)
                 decks, configs, collection = connection.execute("SELECT decks,dconf,conf FROM col").fetchone()
                 preset = json.loads(configs)[str(atlas.CONFIG_ID)]
+                self.assertEqual(json.loads(configs)[str(legacy["id"])], legacy)
+                self.assertEqual(json.loads(decks)[str(atlas.DECK_ID)]["conf"], 1958430019)
                 self.assertEqual(json.loads(decks)[str(atlas.DECK_ID)]["desc"], "")
                 self.assertEqual(preset["name"], "Word Atlas")
                 self.assertEqual(preset["new"]["delays"], [10])
@@ -215,37 +261,43 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(preset["newMix"], 1)
                 self.assertEqual(preset["newGatherPriority"], 1)
                 self.assertEqual(preset["newSortOrder"], 1)
-                self.assertEqual(preset["new"]["perDay"], 20)
+                self.assertEqual(preset["new"]["perDay"], 15)
                 self.assertEqual(preset["rev"]["perDay"], 9999)
                 self.assertEqual(json.loads(collection)["newSpread"], 1)
 
-    def test_full_mode_preserves_source_order_and_deck_name(self):
-        original = Path("D:/me/word-atlas-main")
-        entries, index = atlas.load_source(original)
-        subset = [entries[-1], entries[0]]
+    def test_full_mode_writes_mixed_positions(self):
+        subset = [dict(entry(), id=f"{level}-{i}", cefr=level)
+                  for level in atlas.LEVELS for i in range(10)]
+        subset.append(dict(entry(), id="aeroplane"))
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "source"
             (source / "data").mkdir(parents=True)
             (source / "dist/atlas").mkdir(parents=True)
             (source / "dist/assets").mkdir(parents=True)
             (source / "data/word-atlas.json").write_text(json.dumps(subset), encoding="utf-8")
-            (source / "dist/atlas/index.json").write_text(json.dumps(index), encoding="utf-8")
-            font = next((original / "dist/assets").glob("fraunces-latin-opsz-normal-*.woff2"))
-            shutil.copy2(font, source / "dist/assets" / font.name)
-            shutil.copy2(original / "CONTENT_LICENSE.md", source / "CONTENT_LICENSE.md")
+            (source / "dist/atlas/index.json").write_text('{"words":[]}', encoding="utf-8")
+            (source / "dist/assets/fraunces-latin-opsz-normal-test.woff2").write_bytes(b"font")
+            shutil.copy2(SOURCE / "CONTENT_LICENSE.md", source / "CONTENT_LICENSE.md")
             output = Path(temporary) / "full"
-            report = atlas.generate(source, Path("D:/me/genanki"), output, None)
-            self.assertEqual(report["entry_ids"], [entry["id"] for entry in subset])
+            report = atlas.generate(source, GENANKI, output)
             self.assertEqual(report["deck_name"], "Word Atlas")
             self.assertEqual(report["mode"], "full")
-            self.assertEqual(Path(report["package"]).name, "Word Atlas.apkg")
-            self.assertEqual((report["notes"], report["cards"]), (2, 2))
+            self.assertEqual((report["notes"], report["cards"]), (60, 60))
+            with zipfile.ZipFile(report["package"]) as package:
+                package.extract("collection.anki2", output)
+            with closing(sqlite3.connect(output / "collection.anki2")) as db:
+                rows = db.execute("SELECT c.due,n.flds FROM cards c JOIN notes n ON n.id=c.nid "
+                                  "WHERE c.queue=0 ORDER BY c.due").fetchall()
+            self.assertEqual([due for due, _ in rows], list(range(1, 61)))
+            ids = [raw.split("\x1f")[-1] for _, raw in rows]
+            self.assertEqual(ids, report["entry_ids"])
+            self.assertEqual(Counter(word.split("-")[0] for word in ids[:15]),
+                             {"A1": 5, "A2": 4, "B1": 3, "B2": 2, "C1": 1})
 
     def test_real_package_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
-            report = atlas.generate(Path("D:/me/word-atlas-main"), Path("D:/me/genanki"),
-                                    output, list(TEST_IDS))
+            report = self.generate_selection(output, list(TEST_IDS))
             self.assertEqual((report["notes"], report["cards"]), (10, 10))
             with zipfile.ZipFile(report["package"]) as package:
                 self.assertIsNone(package.testzip())
@@ -261,7 +313,7 @@ class PackageTests(unittest.TestCase):
                     model = json.loads(connection.execute("SELECT models FROM col").fetchone()[0])[str(atlas.MODEL_ID)]
                     self.assertEqual([(t["name"], t["ord"]) for t in model["tmpls"]], [("英→中 · 词义回忆", 0)])
                     rows = connection.execute("SELECT guid, flds FROM notes ORDER BY id").fetchall()
-                    genanki, chevron = atlas.load_genanki(Path("D:/me/genanki"))
+                    genanki, chevron = atlas.load_genanki(GENANKI)
                     for (guid, raw), word_id in zip(rows, TEST_IDS):
                         self.assertEqual(guid, genanki.guid_for("word-atlas:v1", word_id))
                         for match in re.finditer(r'\[sound:([^\]]+)\]', raw):
@@ -279,6 +331,8 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(len(model["tmpls"]), 1)
                     self.assertEqual([field["name"] for field in model["flds"]], list(atlas.FIELDS))
                     self.assertEqual(json.loads(decks)[str(atlas.DECK_ID)]["conf"], atlas.CONFIG_ID)
+                    self.assertNotIn("1958430018", json.loads(configs))
+                    self.assertEqual(report["study_plan"]["preset_id"], atlas.CONFIG_ID)
                     self.assertFalse(json.loads(configs)[str(atlas.CONFIG_ID)]["autoplay"])
                     self.assertEqual(json.loads(configs)[str(atlas.CONFIG_ID)]["name"], "Word Atlas")
                     self.assertEqual(json.loads(configs)[str(atlas.CONFIG_ID)]["new"]["delays"], [10])

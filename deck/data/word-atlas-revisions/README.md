@@ -1,10 +1,10 @@
 # Word Atlas 本地修订
 
-`revisions.json` 是运行时使用的唯一修订表：31 条重复项标记并暂停，48 条保留原 SourceId 改写词头。核对依据和暂保留项见 [核对清单](../../../docs/deck/word-atlas-variant-audit.md)。原始 `D:/me/word-atlas-main` 不修改。
+`revisions.json` 是运行时使用的唯一修订表：新 APKG 跳过 31 条重复项，48 条保留原 SourceId 改写词头。核对依据和暂保留项见 [核对清单](../../../docs/deck/word-atlas-variant-audit.md)。原始 `D:/me/word-atlas-main` 不修改。
 
 `generate_word_atlas.py` 和 `export_desktop_media.py` 在读取源词库后共同应用本表。改写同步处理词头、英文例句、搭配、词族及提示；保留中文义项，处理已双写 l 的屈折形式，保留 Scotch whisky 的地区拼法。
 
-重复项保留笔记、GUID 和卡片，添加 `word_atlas::excluded` 及 `word_atlas::canonical::<保留项 SourceId>`。生成的新卡 `queue=-1`；更新已有 Anki 集合必须运行更新器，不能依赖 APKG 导入修改旧卡的暂停状态。服务器按标签排除，不按所有暂停卡统一排除。
+新 APKG 省略重复项的笔记、卡片和音频。已有集合的修订工具保留这些笔记、GUID 和卡片，添加 `word_atlas::excluded` 及 `word_atlas::canonical::<保留项 SourceId>`。修订工具将其暂停。导入新 APKG 不会删除旧集合中的重复卡。服务器按标签排除，不按所有暂停卡统一排除。
 
 ## 修订录音
 

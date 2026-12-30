@@ -272,22 +272,26 @@ class WordAtlasReaderTest(unittest.TestCase):
                 db.executemany("INSERT INTO decks VALUES(?,?)", [(int(key), value["name"]) for key, value in decks.items()])
                 for key, model in json.loads(db.execute("SELECT models FROM col").fetchone()[0]).items():
                     add_note_type(db, [field["name"] for field in sorted(model["flds"], key=lambda field: field["ord"])], int(key))
-                db.execute("UPDATE cards SET type=1,queue=1 WHERE ord=0 AND nid IN (SELECT id FROM notes ORDER BY id LIMIT 2)")
+                first_two = [row[0] for row in db.execute("SELECT nid FROM cards WHERE ord=0 ORDER BY due LIMIT 2")]
+                db.executemany("UPDATE cards SET type=1,queue=1 WHERE ord=0 AND nid=?", [(nid,) for nid in first_two])
                 db.commit()
             reader = AnkiReader(str(path), DEFAULT_DECK_NAME, DEFAULT_DECK_ID)
             try:
                 snapshot = reader.snapshot()
-                words = [word for word in snapshot if word["learned"]]
-                self.assertEqual(len(words), 2)
+                self.assertEqual(len(first_two), 2)
+                self.assertCountEqual([word["id"] for word in snapshot if word["learned"]], first_two)
                 self.assertEqual(len(snapshot), 7267)
-                self.assertEqual(words[0]["cefr"], "A1")
-                self.assertEqual(words[0]["word"], "library")
-                self.assertEqual(words[0]["part_of_speech"], "n.")
-                self.assertEqual(words[0]["chinese_meaning"], "图书馆；藏书室")
-                self.assertEqual(words[0]["phonetic"], "/ˈlaɪbrəri/")
-                self.assertEqual(words[0]["category"], "教育")
-                self.assertIn("I borrowed three books", words[0]["example_en"])
-                self.assertEqual(words[1]["word"], "Thursday")
+                words = {word["source_id"]: word for word in snapshot}
+                self.assertEqual(len(words), len(snapshot))
+                library = words["library"]
+                self.assertEqual(library["cefr"], "A1")
+                self.assertEqual(library["word"], "library")
+                self.assertEqual(library["part_of_speech"], "n.")
+                self.assertEqual(library["chinese_meaning"], "图书馆；藏书室")
+                self.assertEqual(library["phonetic"], "/ˈlaɪbrəri/")
+                self.assertEqual(library["category"], "教育")
+                self.assertIn("I borrowed three books", library["example_en"])
+                self.assertEqual(words["thursday"]["word"], "Thursday")
             finally:
                 reader.close()
 

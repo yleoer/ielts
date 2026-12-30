@@ -7,6 +7,7 @@ import hashlib
 import html
 import importlib
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -35,7 +36,19 @@ FIELDS = (
 )
 MODEL_ID = 1548670924
 DECK_ID = 1958430017
-CONFIG_ID = 1958430018
+# Anki may reuse the old 10-card preset (1958430018) when importing by ID.
+CONFIG_ID = 1958430019
+NEW_PER_DAY = 15
+LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
+QUOTAS = (
+    (5, 4, 3, 2, 1, 0),
+    (0, 6, 5, 3, 1, 0),
+    (0, 0, 7, 5, 2, 1),
+    (0, 0, 0, 9, 5, 1),
+    (0, 0, 0, 0, 12, 3),
+    (0, 0, 0, 0, 0, 15),
+)
+SHUFFLE_SEED = 20261230
 LEARNING_STEPS_MINUTES = [10]
 RELEARNING_STEPS_MINUTES = [10]
 LEECH_THRESHOLD = 8
@@ -100,11 +113,11 @@ def revise_entry(entry: dict, rules: dict) -> dict:
 
 
 def study_plan_summary(deck_name: str) -> dict:
-    return {"preset_name": deck_name, "study_times": STUDY_TIMES.copy(),
+    return {"preset_id": CONFIG_ID, "preset_name": deck_name, "study_times": STUDY_TIMES.copy(),
             "learning_steps": "10m", "learning_steps_minutes": LEARNING_STEPS_MINUTES.copy(),
             "relearning_steps": "10m", "relearning_steps_minutes": RELEARNING_STEPS_MINUTES.copy(),
             "leech_threshold": LEECH_THRESHOLD, "leech_action": "suspend",
-            "reviews_before_new": True, "new_cards_per_day": 20, "review_limit": 9999,
+            "reviews_before_new": True, "new_cards_per_day": NEW_PER_DAY, "review_limit": 9999,
             "description": "", "autoplay": False}
 
 
@@ -115,7 +128,7 @@ def configure_study_plan(cursor, deck_name: str = "Word Atlas") -> dict:
     preset.update({"id": CONFIG_ID, "name": deck_name, "autoplay": False,
                    "newMix": 1, "newGatherPriority": 1, "newSortOrder": 1,
                    "mod": int(time.time())})
-    preset["new"].update({"delays": LEARNING_STEPS_MINUTES.copy(), "perDay": 20,
+    preset["new"].update({"delays": LEARNING_STEPS_MINUTES.copy(), "perDay": NEW_PER_DAY,
                           "order": 1, "bury": True})
     preset.setdefault("lapse", {}).update({"delays": RELEARNING_STEPS_MINUTES.copy(),
                                             "leechFails": LEECH_THRESHOLD,
@@ -168,6 +181,30 @@ def select_entries(entries: list[dict], ids: list[str]) -> list[dict]:
     return [lookup[item] for item in ids]
 
 
+def study_order(entries: list[dict]) -> list[dict]:
+    """Precompute consecutive batches so mobile clients only need ascending positions."""
+    rng = random.Random(SHUFFLE_SEED)
+    pools = {level: [] for level in LEVELS}
+    for entry in entries:
+        pools[entry["cefr"]].append(entry)
+    for pool in pools.values():
+        pool.sort(key=lambda entry: entry["id"])
+        rng.shuffle(pool)
+
+    ordered = []
+    for level, quotas in zip(LEVELS, QUOTAS):
+        while pools[level]:
+            batch = []
+            for pool, quota in zip(pools.values(), quotas):
+                batch.extend(pool.pop() for _ in range(min(quota, len(pool))))
+            # On a transition day, give spare places to the lowest remaining level.
+            for pool in pools.values():
+                batch.extend(pool.pop() for _ in range(min(NEW_PER_DAY - len(batch), len(pool))))
+            rng.shuffle(batch)
+            ordered.extend(batch)
+    return ordered
+
+
 def media_report(entry: dict, flags: int, atlas: Path) -> list[dict]:
     """Shared media selection and filenames for Anki and desktop exports."""
     report = []
@@ -190,18 +227,31 @@ def media_report(entry: dict, flags: int, atlas: Path) -> list[dict]:
     return report
 
 
+def audio_fields(report: list[dict]) -> dict[str, str]:
+    files = {item["kind"]: item["filename"] for item in report}
+    return {field: f"[sound:{files[kind]}]" if files[kind] else ""
+            for field, _, _, _, kind in MEDIA_SPECS}
+
+
 def copy_media(entry: dict, flags: int, atlas: Path, output: Path) -> tuple[dict, list[dict]]:
     """Anki flattens filenames: UK, US and examples must have distinct basenames."""
-    result = {}
     report = media_report(entry, flags, atlas)
-    for (field, _, _, _, kind), item in zip(MEDIA_SPECS, report):
-        if not item["available"]:
-            result[field] = ""
-            continue
-        filename = item["filename"]
-        shutil.copy2(item["source"], output / filename)
-        result[field] = f"[sound:{filename}]"
-    return result, report
+    for item in report:
+        if item["available"]:
+            shutil.copy2(item["source"], output / item["filename"])
+    return audio_fields(report), report
+
+
+def load_export(source: Path) -> tuple[list[dict], dict]:
+    """Reuse previously revised entries and their flat audio files, without old templates."""
+    entries = json.loads((source / "entries.json").read_text(encoding="utf-8"))
+    report = json.loads((source / "build-report.json").read_text(encoding="utf-8"))
+    kinds = {spec[-1] for spec in MEDIA_SPECS}
+    audio = {}
+    for row in report["media"]:
+        items = [item for item in row["media"] if item["kind"] in kinds]
+        audio[row["id"]] = items
+    return entries, audio
 
 
 def build_fields(entry: dict, media: dict) -> dict[str, str]:
@@ -299,15 +349,24 @@ def update_package_study_plan(package_path: Path, deck_name: str = "Word Atlas")
 
 
 def generate(source: Path, genanki_source: Path, output: Path, ids: list[str] | None = None,
-             deck_name: str | None = None) -> dict:
+             deck_name: str | None = None, *, from_export: bool = False) -> dict:
     source, genanki_source, output = source.resolve(), genanki_source.resolve(), output.resolve()
     if output == source or source.is_relative_to(output) or output.is_relative_to(source):
         raise ValueError("输出目录必须位于 Word Atlas 源仓库之外。")
-    all_entries, index = load_source(source)
-    entries = all_entries if ids is None else select_entries(all_entries, ids)
+    if from_export:
+        all_entries, cached_audio = load_export(source)
+        fonts = [source / "_wa_fraunces.woff2"]
+    else:
+        all_entries, index = load_source(source)
+        flags_by_id = {row[0]: row[-1] for row in index["words"]}
+        fonts = sorted((source / "dist/assets").glob("fraunces-latin-opsz-normal-*.woff2"))
+    selected = all_entries if ids is None else select_entries(all_entries, ids)
+    excluded = revision_rules()["excluded"]
+    entries = [e for e in selected if e["id"] not in excluded and not e.get("_excluded_for")]
+    if ids is None:
+        entries = study_order(entries)
     if not entries:
         raise ValueError("词库为空。")
-    ids = [entry["id"] for entry in entries]
     deck_name = deck_name or "Word Atlas"
     genanki, _ = load_genanki(genanki_source)
     templates = {name: (TEMPLATES / f"{name}.html").read_text(encoding="utf-8")
@@ -316,7 +375,6 @@ def generate(source: Path, genanki_source: Path, output: Path, ids: list[str] | 
     model = genanki.Model(MODEL_ID, "Word Atlas IELTS · 词义与表达 v1",
                           fields=[{"name": name} for name in FIELDS], css=css,
                           templates=[{"name": "英→中 · 词义回忆", "qfmt": templates["front"], "afmt": templates["back"]}])
-    fonts = sorted((source / "dist/assets").glob("fraunces-latin-opsz-normal-*.woff2"))
     if not fonts:
         raise ValueError("dist/assets 中缺少 Fraunces Latin WOFF2 字体，请先构建源项目。")
     output.mkdir(parents=True, exist_ok=True)
@@ -325,24 +383,28 @@ def generate(source: Path, genanki_source: Path, output: Path, ids: list[str] | 
     shutil.copy2(source / "CONTENT_LICENSE.md", output / "CONTENT_LICENSE.md")
     # Include the licence both inside the package and beside the exported file.
     shutil.copy2(source / "CONTENT_LICENSE.md", output / "_wa_content_license.txt")
-    flags_by_id = {row[0]: row[-1] for row in index["words"]}
-    rules = revision_rules()
     notes, media_report = [], []
     package_media = [output / "_wa_fraunces.woff2", output / "_wa_font_license.txt", output / "_wa_content_license.txt"]
     for position, entry in enumerate(entries, 1):
-        media, report = copy_media(entry, flags_by_id.get(entry["id"], 0), source / "dist/atlas", output)
+        if from_export:
+            report = cached_audio[entry["id"]]
+            for item in report:
+                if item["available"]:
+                    path = source / item["filename"]
+                    if not path.is_file():
+                        raise FileNotFoundError(f"导出目录缺少音频：{path}")
+                    item["source"] = path.as_posix()
+            media = audio_fields(report)
+        else:
+            media, report = copy_media(entry, flags_by_id.get(entry["id"], 0), source / "dist/atlas", output)
         fields = build_fields(entry, media)
-        package_media.extend(output / item["filename"] for item in report if item["available"])
+        media_dir = source if from_export else output
+        package_media.extend(media_dir / item["filename"] for item in report if item["available"])
         tags = ["word_atlas", f"topic::{entry['topic']}", f"cefr::{entry['cefr']}"]
-        if entry.get("_excluded_for"):
-            tags += [rules["excluded_tag"], rules["canonical_tag_prefix"] + entry["_excluded_for"]]
         note = genanki.Note(model=model, fields=[fields[name] for name in FIELDS],
                                   due=position,
                                   guid=genanki.guid_for("word-atlas:v1", entry["id"]),
                                   tags=tags)
-        if entry.get("_excluded_for"):
-            for card in note.cards:
-                card.suspend = True
         notes.append(note)
         media_report.append({"id": entry["id"], "media": report})
         if position % 500 == 0 or position == len(entries):
@@ -352,24 +414,34 @@ def generate(source: Path, genanki_source: Path, output: Path, ids: list[str] | 
     write_package(genanki, model, notes, package_media, output / package_name, deck_name)
     shutil.copy2(TEMPLATES / "card.css", output / "card.css")
     (output / "entries.json").write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    report = {"source": source.as_posix(), "source_count": len(all_entries), "mode": "full" if len(entries) == len(all_entries) else "selection",
-              "deck_name": deck_name, "entry_ids": ids,
-              "cefr_counts": dict(Counter(e["cefr"] for e in all_entries)),
+    report = {"source": source.as_posix(), "source_count": len(all_entries), "mode": "full" if ids is None else "selection",
+              "from_export": from_export, "deck_name": deck_name, "entry_ids": [e["id"] for e in entries],
+              "cefr_counts": dict(Counter(e["cefr"] for e in entries)),
               "notes": len(notes), "cards": len(notes),
-              "excluded_cards": sum(bool(entry.get("_excluded_for")) for entry in entries),
+              "excluded_cards": len(selected) - len(entries),
               "media_count": len(package_media), "genanki_source": str(Path(genanki.__file__).parent),
               "package": str(output / package_name), "media": media_report,
               "media_counts_by_kind": dict(Counter(item["kind"] for row in media_report for item in row["media"] if item["available"])),
               "package_bytes": (output / package_name).stat().st_size,
-              "content_changes": "Personal spelling revisions; excluded variants tagged and suspended; four word pronunciations and their examples replaced with en-US speech."}
+              "content_changes": "Personal spelling revisions; duplicate variants omitted; four word pronunciations and their examples replaced with en-US speech."}
+    if ids is None:
+        report["new_card_order"] = {"levels": LEVELS, "quotas": QUOTAS, "seed": SHUFFLE_SEED}
     report["study_plan"] = study_plan_summary(deck_name)
     (output / "build-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_checksum(output / package_name)
     return report
+
+
+def write_checksum(package_path: Path) -> None:
+    with package_path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    package_path.with_suffix(".apkg.sha256").write_text(f"{digest}  {package_path.name}\n", encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path("D:/me/word-atlas-main"))
+    parser.add_argument("--from-export", type=Path, help="复用已有导出目录的修订词条、音频、字体和许可")
     parser.add_argument("--genanki-source", type=Path, default=Path("D:/me/genanki"))
     parser.add_argument("--output", type=Path, default=ROOT / "anki_export/word-atlas", help="完整牌组输出目录")
     parser.add_argument("--all", action="store_true", help="兼容原命令；默认即生成完整词库")
@@ -386,12 +458,11 @@ def main() -> None:
             report.update({"deck_name": args.deck_name, "package": str(package_path.resolve()),
                            "package_bytes": package_path.stat().st_size})
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            with package_path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            package_path.with_suffix(".apkg.sha256").write_text(f"{digest}  {package_path.name}\n", encoding="utf-8")
+            write_checksum(package_path)
             print(json.dumps({"package": str(package_path), **result}, ensure_ascii=False, indent=2))
             return
-        report = generate(args.source, args.genanki_source, args.output, deck_name=args.deck_name)
+        report = generate(args.from_export or args.source, args.genanki_source, args.output,
+                          deck_name=args.deck_name, from_export=args.from_export is not None)
     except (ValueError, OSError, KeyError) as error:
         parser.exit(1, f"生成失败：{error}\n")
     print(json.dumps({key: report[key] for key in ("deck_name", "source_count", "notes", "cards", "media_count", "media_counts_by_kind", "package_bytes", "package")}, ensure_ascii=False, indent=2))

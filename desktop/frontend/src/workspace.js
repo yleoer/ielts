@@ -9,6 +9,7 @@ const workspaceControls = {
             dailyReviewGoal: Number(globalThis.localStorage?.getItem('cijian:review-goal') ?? 60),
             syncModal: { visible: false, loading: false, syncing: false, error: '', status: null },
             lastSyncAt: null,
+            needsVocabularySync: false,
             sidebarCollapsed: false,
             narrowWindow: false,
             resources: { loading: false, transferring: false, status: null, error: '', appliedId: '' },
@@ -144,8 +145,13 @@ const workspaceControls = {
             this.sidebarCollapsed = !this.sidebarCollapsed;
             localStorage.setItem('cijian:sidebar', this.sidebarCollapsed ? 'collapsed' : 'expanded');
         },
+        applySyncSummary(status) {
+            this.lastSyncAt = status.last_sync_at;
+            // Answer-only sync also updates last_sync_at. Only the vocabulary snapshot counts here.
+            this.needsVocabularySync = status.last_anki_sync_at === null;
+        },
         async refreshSyncSummary() {
-            this.lastSyncAt = (await axios.get(`${this.apiBaseUrl}/sync/status`)).data.data.last_sync_at;
+            this.applySyncSummary((await axios.get(`${this.apiBaseUrl}/sync/status`)).data.data);
         },
         async initUpdates() {
             this.updates.current = await window.__TAURI__.app.getVersion();
@@ -433,7 +439,7 @@ const workspaceControls = {
             try {
                 const response = await axios.get(`${this.apiBaseUrl}/sync/status`);
                 this.syncModal.status = response.data.data;
-                this.lastSyncAt = this.syncModal.status.last_sync_at;
+                this.applySyncSummary(this.syncModal.status);
             } catch (error) {
                 this.syncModal.error = '无法加载同步状态';
             } finally {
@@ -448,7 +454,7 @@ const workspaceControls = {
             try {
                 const response = await axios.post(`${this.apiBaseUrl}/sync/now`);
                 this.syncModal.status = response.data.data;
-                this.lastSyncAt = this.syncModal.status.last_sync_at;
+                this.applySyncSummary(this.syncModal.status);
                 await this.afterSync();
             } catch (error) {
                 this.syncModal.error = error.response?.data?.error || '同步失败';
