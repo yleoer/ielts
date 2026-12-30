@@ -36,7 +36,7 @@
 
 两个构建任务都先运行 `version.py --check-release`：版本高于所有已发布的 `desktop-v*` 标签即为新版本，并读出 CHANGELOG 中这一版的说明。
 
-只有 PR 合并到 master 才会构建：推送分支、开 PR、直接推送 master 都不触发，也不能在 Actions 页面手动运行。关闭而不合并的 PR 会留下一条全部跳过的运行记录，不占用 runner。构建和标签都使用合并后的提交（`merge_commit_sha`）。
+只有 PR 合并到 master 才会构建：工作流由推送 master 触发，而仓库规则 `protect-main` 禁止直接推送 master。推送分支、开 PR、关闭 PR 都不触发，也不能在 Actions 页面手动运行。不要改用 `pull_request: closed` 触发，那样的运行不能写入 Actions 缓存。
 
 | 合并的 PR | 结果 |
 | --- | --- |

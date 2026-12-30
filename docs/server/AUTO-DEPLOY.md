@@ -17,7 +17,7 @@
 
 ## 范围
 
-- 只有 PR 合并到 master 才触发；推送分支、开 PR、直接推送 master 都不触发，也不能手动运行。关闭而不合并的 PR 会留下一条全部跳过的运行记录。镜像的提交 SHA 标签是合并后的提交（`merge_commit_sha`）。
+- 只有 PR 合并到 master 才触发：工作流由推送 master 触发，而仓库规则 `protect-main` 禁止直接推送 master。推送分支、开 PR、关闭 PR 都不触发，也不能手动运行。不要改用 `pull_request: closed` 触发，那样的运行不能写入 Actions 缓存，镜像构建会失败。
 - 只更新同步服务。
 - 同步服务和其他组件保持不动。
 - 只有 `server/backend/`、`server/.dockerignore` 或工作流本身有改动的 PR 才构建和部署；文档和桌面端改动会跳过。

@@ -1,28 +1,22 @@
 name: Build sync server image
 
-# Runs only when a PR is merged; a PR closed without merging skips every job.
+# master only accepts merged PRs (ruleset protect-main), so a push here is a merge.
+# Not pull_request: closed: those runs cannot write the Actions cache, which fails the image build.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [master]
     paths:
       - "server/backend/**"
       - "server/.dockerignore"
       - ".github/workflows/docker-image.yml"
 
-env:
-  MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-
 jobs:
   docker:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: ${{ env.MERGE_SHA }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -44,7 +38,7 @@ jobs:
           push: true
           tags: |
             yleoer/ielts-typing-practice:latest
-            yleoer/ielts-typing-practice:${{ env.MERGE_SHA }}
+            yleoer/ielts-typing-practice:${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -87,7 +81,7 @@ jobs:
             ENV_FILE="$APP_DIR/.env"
             SERVICE="typing-practice"
             CONTAINER="ielts-typing-practice"
-            NEW_TAG="${{ env.MERGE_SHA }}"
+            NEW_TAG="${{ github.sha }}"
 
             cd "$APP_DIR"
             touch "$ENV_FILE"

@@ -1,9 +1,9 @@
 name: 词间安装包（Windows 与 Android）
 
-# Runs only when a PR is merged; a PR closed without merging skips every job.
+# master only accepts merged PRs (ruleset protect-main), so a push here is a merge.
+# Not pull_request: closed: those runs cannot write the Actions cache, so builds would stay uncached.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [master]
     paths:
       - "desktop/**"
@@ -12,12 +12,8 @@ on:
 permissions:
   contents: write
 
-env:
-  MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-
 jobs:
   windows:
-    if: github.event.pull_request.merged == true
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -25,8 +21,6 @@ jobs:
       release_id: ${{ steps.build.outputs.releaseId }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.MERGE_SHA }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -61,7 +55,6 @@ jobs:
           projectPath: desktop
           args: --bundles nsis -- --locked
           tagName: ${{ steps.version.outputs.new == 'true' && format('desktop-v{0}', steps.version.outputs.version) || '' }}
-          releaseCommitish: ${{ env.MERGE_SHA }}
           releaseName: 词间 v${{ steps.version.outputs.version }}
           releaseBody: ${{ steps.version.outputs.notes }}
           releaseDraft: true
@@ -78,12 +71,9 @@ jobs:
           retention-days: 14
 
   android:
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.MERGE_SHA }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
