@@ -41,14 +41,6 @@ const practiceApp = {
         isDifficultPractice() { return this.practiceMode === 'difficult'; },
         isStalePractice() { return this.practiceMode === 'stale'; },
         isFormalPractice() { return this.practiceMode === 'normal'; },
-        isReviewRound() { return this.isFormalPractice && Boolean(this.words[0]?.memory?.is_due); },
-        reviewedToday() { return this.summary?.reviewed_today || 0; },
-        goalReached() { return this.dailyReviewGoal > 0 && this.reviewedToday >= this.dailyReviewGoal; },
-        goalText() {
-            if (!this.dailyReviewGoal) return '';
-            return this.goalReached ? `今日目标已达成 · 已复习 ${this.reviewedToday} 个`
-                : `今日复习 ${this.reviewedToday} / ${this.dailyReviewGoal}`;
-        },
         titlebarNote() {
             if (this.isMistakePractice) return '错词重练 · 不计入记忆与统计';
             if (this.isDifficultPractice) return '难点突破 · 最多 20 个';
@@ -66,21 +58,11 @@ const practiceApp = {
             return [due && `待复习 ${due} 个`, fresh && `新词 ${fresh} 个`].filter(Boolean).join(' · ');
         },
         planActionLabel() { return this.summary?.due_count ? '开始复习' : '开始学习'; },
-        resultActionLabel() {
-            if (!this.planCount) return '完成';
-            if (!this.isReviewRound || !this.summary.due_count) return this.planActionLabel;
-            const count = Math.min(this.reviewBatchSize || Infinity, this.summary.due_count);
-            return `继续复习 ${count} 个`;
-        },
         planStatusText() { return this.planCount ? this.planText : this.nextDueText ? `下次复习 ${this.nextDueText}` : ''; },
         // Keep the bar while a round is loading its next word, hide it on the waiting page.
         showProgress() { return Boolean(this.currentWord) || this.attemptedTotal > 0; },
         progressTotal() {
             if (!this.isFormalPractice) return this.words.length;
-            if (this.isReviewRound) {
-                const remaining = this.summary?.due_count || 0;
-                return Math.max(this.words.length, Math.min(this.reviewBatchSize || Infinity, this.currentIndex + remaining));
-            }
             return Math.max(this.words.length, this.currentIndex + this.planCount);
         },
         progressCurrent() { return this.currentWord ? this.currentIndex + 1 : this.attemptedTotal; },
@@ -231,7 +213,7 @@ const practiceApp = {
             try {
                 const data = (await axios.get(`${this.apiBaseUrl}/practice/queue`, {
                     params: { session_id: this.sessionId, limit: this.isFormalPractice ? 1 : 20,
-                        mode: this.isReviewRound ? 'due' : this.isFormalPractice ? 'scheduled' : this.practiceMode }, timeout: 15000
+                        mode: this.isFormalPractice ? 'scheduled' : this.practiceMode }, timeout: 15000
                 })).data.data;
                 this.summary = data.summary;
                 moveTo();
@@ -406,8 +388,7 @@ const practiceApp = {
         },
         async nextWord() {
             if (this.pendingAttempt || this.isLoadingWords || !this.answerAccepted) return;
-            const batchComplete = this.isReviewRound && this.reviewBatchSize && this.attemptedTotal >= this.reviewBatchSize;
-            if (this.isFormalPractice && !batchComplete) {
+            if (this.isFormalPractice) {
                 // The answered word stays on screen as it is (locked while loading) until the core's next pick replaces it.
                 window.clearTimeout(this.advanceTimer);
                 this.advanceTimer = null;
@@ -568,7 +549,7 @@ const practiceApp = {
                 await this.refreshSummary();
                 return;
             }
-            if (this.isFinished) return this.fetchWords();
+            if (this.answerAccepted) this.currentIndex++;
             this.resetInputState();
             this.words.splice(this.currentIndex);
             this.isFinished = false;

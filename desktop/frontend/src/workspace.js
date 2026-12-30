@@ -5,8 +5,6 @@ const workspaceControls = {
         return {
             android: globalThis.document?.documentElement?.dataset?.platform === 'android',
             notificationSettings: { loaded: false, state: '', requesting: false, error: '' },
-            reviewBatchSize: Number(globalThis.localStorage?.getItem('cijian:review-batch') ?? 20),
-            dailyReviewGoal: Number(globalThis.localStorage?.getItem('cijian:review-goal') ?? 60),
             syncModal: { visible: false, loading: false, syncing: false, error: '', status: null },
             lastSyncAt: null,
             needsVocabularySync: false,
@@ -269,11 +267,6 @@ const workspaceControls = {
             } catch (error) {
                 this.resources.error = error.response?.data?.error || '无法取消导入，请重试。';
             }
-        },
-
-        saveReviewSettings() {
-            localStorage.setItem('cijian:review-batch', this.reviewBatchSize);
-            localStorage.setItem('cijian:review-goal', this.dailyReviewGoal);
         },
 
         async loadDesktopSettings() {
