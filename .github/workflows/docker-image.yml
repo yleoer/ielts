@@ -1,63 +1,28 @@
 name: Build sync server image
 
+# Runs only when a PR is merged; a PR closed without merging skips every job.
 on:
-  push:
-    branches:
-      - master
+  pull_request:
+    types: [closed]
+    branches: [master]
     paths:
-      - "server/**"
+      - "server/backend/**"
+      - "server/.dockerignore"
       - ".github/workflows/docker-image.yml"
-  workflow_dispatch:
+
+env:
+  MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
 
 jobs:
-  changes:
+  docker:
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    outputs:
-      image_changed: ${{ steps.filter.outputs.image_changed }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-
-      - name: Check image changes
-        id: filter
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "image_changed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          before="${{ github.event.before }}"
-          after="${{ github.sha }}"
-
-          if [ -z "$before" ] || [[ "$before" =~ ^0+$ ]]; then
-            git show --name-only --pretty="" "$after" > changed-files.txt
-          else
-            if ! git diff --name-only "$before" "$after" > changed-files.txt; then
-              echo "Unable to calculate changed files; build image conservatively."
-              echo "image_changed=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-
-          if grep -Eq '^(server/backend/|server/.dockerignore$|.github/workflows/docker-image.yml$)' changed-files.txt; then
-            echo "image_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "image_changed=false" >> "$GITHUB_OUTPUT"
-            echo "No Docker image related files changed; skip build and deploy."
-          fi
-
-  docker:
-    needs: changes
-    if: needs.changes.outputs.image_changed == 'true'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+          ref: ${{ env.MERGE_SHA }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -79,16 +44,13 @@ jobs:
           push: true
           tags: |
             yleoer/ielts-typing-practice:latest
-            yleoer/ielts-typing-practice:${{ github.sha }}
+            yleoer/ielts-typing-practice:${{ env.MERGE_SHA }}
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   deploy:
-    needs:
-      - changes
-      - docker
-    if: needs.changes.outputs.image_changed == 'true'
+    needs: docker
     runs-on: ubuntu-latest
     env:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -125,7 +87,7 @@ jobs:
             ENV_FILE="$APP_DIR/.env"
             SERVICE="typing-practice"
             CONTAINER="ielts-typing-practice"
-            NEW_TAG="${{ github.sha }}"
+            NEW_TAG="${{ env.MERGE_SHA }}"
 
             cd "$APP_DIR"
             touch "$ENV_FILE"

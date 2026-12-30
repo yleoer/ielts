@@ -77,4 +77,4 @@ python3 server/scripts/check_image.py 'yleoer/ielts-typing-practice@sha256:替�
 
 ## 发布顺序
 
-发布前完成本机单元测试，确认 Docker 可用，再在本机构建当前源码并执行镜像检查，通过后再推送。GitHub Actions 构建并推送 AMD64 / ARM64 的 `latest` 和提交 SHA 镜像，随后执行 SSH 部署；工作流没有独立测试门禁。本机默认只验证原生架构，不能据此认定另一架构已经验证。部署后的健康检查与回滚继续保留。
+发布前完成本机单元测试，确认 Docker 可用，再在本机构建当前源码并执行镜像检查，通过后再合并 PR。GitHub Actions 随后构建并推送 AMD64 / ARM64 的 `latest` 和提交 SHA 镜像，随后执行 SSH 部署；工作流没有独立测试门禁。本机默认只验证原生架构，不能据此认定另一架构已经验证。部署后的健康检查与回滚继续保留。
