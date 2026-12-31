@@ -168,19 +168,6 @@ fn due_learning_precedes_review_then_new() {
 }
 
 #[test]
-fn daily_new_count_uses_shanghai_midnight() {
-    let f = Fixture::new();
-    f.store.import_vocabulary(words(vec![word("apple", 1), word("book", 2)])).unwrap();
-    f.set(Utc.with_ymd_and_hms(2026, 10, 29, 15, 59, 40).unwrap());
-    f.store.submit(&f.payload(&f.question(), "apple", 1000)).unwrap();
-    assert_eq!(f.store.summary().unwrap()["new_today"], 1);
-    assert_eq!(f.store.summary().unwrap()["new_available"], 1);
-    f.set(Utc.with_ymd_and_hms(2026, 10, 29, 16, 0, 0).unwrap());
-    assert_eq!(f.store.summary().unwrap()["new_today"], 0);
-    assert_eq!(f.store.summary().unwrap()["new_available"], 1);
-}
-
-#[test]
 fn variants_and_whitespace_are_accepted() {
     let f = Fixture::new();
     let mut w = word("apple", 1);

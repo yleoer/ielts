@@ -24,6 +24,8 @@ struct FakeServer {
     page: usize,
     offline: Mutex<bool>,
     requests: Mutex<Vec<Value>>,
+    /// Runs once while the next answer exchange is under way.
+    during_sync: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The owner's FSRS parameters, as `server/backend/ledger.py` keeps them.
     parameters: Mutex<Value>,
     /// The next offer from another device finds the owner silent for too long.
@@ -45,6 +47,9 @@ impl Remote for FakeServer {
             return Err("无法连接同步服务器".into());
         }
         self.requests.lock().unwrap().push(request.clone());
+        if let Some(run) = self.during_sync.lock().unwrap().take() {
+            run();
+        }
         let mut log = self.log.lock().unwrap();
         let mut accepted = 0;
         for item in request["attempts"].as_array().unwrap() {
@@ -142,6 +147,20 @@ fn interleaved_answers_from_two_devices_converge_to_one_replayed_schedule() {
 }
 
 #[test]
+fn wrong_answers_merged_late_are_listed_by_answer_time() {
+    let remote = server(500);
+    let (phone, computer) = (device(), device());
+    phone.review("apple", "phone");
+    computer.set(phone.now() + TimeDelta::hours(4));
+    computer.review("apple", "computer");
+    sync_all(phone.store(), remote.as_ref()).unwrap();
+    sync_all(computer.store(), remote.as_ref()).unwrap();
+    let errors = computer.data("/api/stats/word-errors?source_id=apple");
+    let inputs: Vec<&str> = errors["items"].as_array().unwrap().iter().map(|r| r["user_input"].as_str().unwrap()).collect();
+    assert_eq!(inputs, ["computer", "phone"], "the phone's older answer has the newer row id");
+}
+
+#[test]
 fn repeated_sync_uploads_nothing_new_and_merges_nothing() {
     let remote = server(500);
     let a = device();
@@ -174,6 +193,22 @@ fn answer_sync_exchanges_the_log_without_touching_the_vocabulary() {
     assert_eq!(received["merged_attempts"], 1);
     assert_eq!(card(&a, "apple"), card(&b, "apple"));
     assert_eq!((a.store().learned_count(), b.store().learned_count()), (2, 2), "the new server word waits for a full sync");
+}
+
+#[test]
+fn one_answer_takes_one_request_and_one_saved_meanwhile_still_goes_up() {
+    let remote = server(500);
+    let a = Arc::new(device());
+    a.review("apple", "apple");
+    sync_answers(a.store(), remote.as_ref()).unwrap();
+    let sizes = || remote.requests.lock().unwrap().drain(..).map(|r| r["attempts"].as_array().unwrap().len()).collect::<Vec<_>>();
+    assert_eq!(sizes(), [1]);
+    a.review("banana", "banana");
+    let device = a.clone();
+    *remote.during_sync.lock().unwrap() = Some(Box::new(move || { device.review("apple", "apple"); }));
+    assert_eq!(sync_answers(a.store(), remote.as_ref()).unwrap()["uploaded_attempts"], 2);
+    assert_eq!(sizes(), [1, 1]);
+    assert!(a.store().pending_uploads(10).unwrap().is_empty());
 }
 
 #[test]

@@ -5,14 +5,14 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate, TimeDelta};
+use chrono::{Datelike, NaiveDate, NaiveTime, TimeDelta, Utc};
 use rusqlite::types::ValueRef;
 use rusqlite::{params_from_iter, Connection, ToSql};
 use serde_json::{json, Map, Value};
 
 use crate::error::{ApiError, ApiResult};
 use crate::store::{memory_rows, shanghai, Store};
-use crate::time::{parse_time, Time};
+use crate::time::{parse_time, time_text, Time};
 use crate::vocab::{pool_by_key, Word};
 
 const CEFR_LEVELS: [(&str, &str); 6] =
@@ -59,12 +59,20 @@ fn calendar_day(value: &str, today: NaiveDate) -> ApiResult<NaiveDate> {
     Ok(selected)
 }
 
+/// The Beijing days `start..=end` as `reviewed_at` bounds (`>=` and `<`). Comparing the stored
+/// text directly, instead of `date(reviewed_at)`, lets the query use `idx_reviews_time`.
+fn utc_bounds(start: NaiveDate, end: NaiveDate) -> (String, String) {
+    let midnight = |day: NaiveDate| time_text(day.and_time(NaiveTime::MIN).and_local_timezone(shanghai()).unwrap().with_timezone(&Utc));
+    (midnight(start), midnight(end + TimeDelta::days(1)))
+}
+
 /// Shared daily totals for the calendar and the recent activity chart (Beijing days).
 fn daily_activity(db: &Connection, start: NaiveDate, end: NaiveDate) -> ApiResult<Vec<Map<String, Value>>> {
+    let (from, until) = utc_bounds(start, end);
     query_objects(db, "SELECT date(reviewed_at,'+8 hours') date,
         COUNT(DISTINCT word_key) practiced,COUNT(*) attempts,AVG(is_correct)*100 accuracy
-        FROM word_reviews WHERE date(reviewed_at,'+8 hours') BETWEEN ? AND ?
-        GROUP BY date ORDER BY date", &[&start.to_string(), &end.to_string()])
+        FROM word_reviews WHERE reviewed_at>=? AND reviewed_at<?
+        GROUP BY date ORDER BY date", &[&from, &until])
 }
 
 fn due_day(due: Time, today: NaiveDate) -> NaiveDate {
@@ -154,7 +162,7 @@ pub(crate) fn word_key(word: &Map<String, Value>) -> String {
 }
 
 /// Adds lifetime `correct_attempts` / `total_attempts` to each item.
-pub(crate) fn with_attempt_counts(db: &Connection, items: &mut [Map<String, Value>]) -> ApiResult<()> {
+pub(crate) fn with_attempt_counts<'a>(db: &Connection, items: impl IntoIterator<Item = &'a mut Map<String, Value>>) -> ApiResult<()> {
     let mut stmt = db.prepare("SELECT word_key,SUM(is_correct),COUNT(*) FROM word_reviews GROUP BY word_key")?;
     let counts: HashMap<String, (i64, i64)> = stmt
         .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
@@ -249,11 +257,12 @@ impl Store {
         let states = memory_rows(&inner.db)?;
         let current: HashMap<String, &Word> = pool_by_key(&inner.vocabulary)?.into_iter().collect();
         let describe = |key: &str| states.get(key).map(|row| Self::describe_row(srs, row, now)).transpose();
+        let (from, until) = utc_bounds(selected, selected);
         let rows = query_objects(&inner.db, "WITH ranked AS (
                 SELECT memory_id,word_key,word,chinese_meaning,category,reviewed_at,
                     ROW_NUMBER() OVER(PARTITION BY word_key ORDER BY reviewed_at DESC,id DESC) position
-                FROM word_reviews WHERE date(reviewed_at,'+8 hours')=?
-            ) SELECT * FROM ranked WHERE position=1", &[&day])?;
+                FROM word_reviews WHERE reviewed_at>=? AND reviewed_at<?
+            ) SELECT * FROM ranked WHERE position=1", &[&from, &until])?;
         let mut practiced = vec![];
         for row in rows {
             let key = text(&row, "word_key");
@@ -276,10 +285,9 @@ impl Store {
                 }
             }
         }
-        for items in [&mut practiced, &mut due] {
-            with_attempt_counts(&inner.db, items)?;
-            items.sort_by(word_order);
-        }
+        with_attempt_counts(&inner.db, practiced.iter_mut().chain(&mut due))?;
+        practiced.sort_by(word_order);
+        due.sort_by(word_order);
         Ok(json!({"practiced": practiced, "due": due}))
     }
 
@@ -330,8 +338,8 @@ impl Store {
         Ok(json!({"items": items, "total": total, "next_offset": (end < total).then_some(end)}))
     }
 
-    /// Wrong answers for one word, newest first, paged by review id.
     /// All wrong answers for one word, newest first; a word rarely collects more than a few.
+    /// Ordered by answer time like the replay: rows merged from another device arrive late.
     pub fn word_errors(&self, source_id: &str) -> ApiResult<Value> {
         let source_id = source_id.trim();
         if source_id.is_empty() {
@@ -342,7 +350,7 @@ impl Store {
         let counts = query_objects(&inner.db, "SELECT COUNT(*) total_attempts,
             COALESCE(SUM(is_correct),0) correct_attempts FROM word_reviews WHERE word_key=?", &[&key])?.remove(0);
         let items = query_objects(&inner.db, "SELECT id,word,user_input,reviewed_at
-            FROM word_reviews WHERE word_key=? AND is_correct=0 ORDER BY id DESC", &[&key])?;
+            FROM word_reviews WHERE word_key=? AND is_correct=0 ORDER BY reviewed_at DESC,attempt_id DESC", &[&key])?;
         Ok(json!({"items": items, "correct_attempts": counts["correct_attempts"], "total_attempts": counts["total_attempts"]}))
     }
 }

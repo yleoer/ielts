@@ -332,13 +332,8 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         Ok(serde_json::to_value(srs.describe(&card, now))?)
     }
 
-    fn new_today(db: &Connection, now: Time) -> ApiResult<i64> {
-        let day = now.with_timezone(&shanghai()).date_naive().to_string();
-        Ok(db.query_row("SELECT COUNT(*) FROM word_memory WHERE date(first_review,'+8 hours')=?", [day], |r| r.get(0))?)
-    }
-
     /// Returns ordered keys (due learning → due review → fresh) and the summary.
-    fn plan(db: &Connection, words: &[(String, &Word)], states: &HashMap<String, MemoryRow>, now: Time) -> ApiResult<(Vec<String>, Value)> {
+    fn plan(words: &[(String, &Word)], states: &HashMap<String, MemoryRow>, now: Time) -> ApiResult<(Vec<String>, Value)> {
         let (mut learning, mut review, mut fresh, mut future) = (vec![], vec![], vec![], vec![]);
         for (key, _) in words {
             match states.get(key) {
@@ -355,8 +350,7 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         fresh.sort();
         let summary = json!({
             "total": words.len(), "due_count": learning.len() + review.len(),
-            "new_available": fresh.len(), "new_today": Self::new_today(db, now)?,
-            "next_due": future.iter().min(),
+            "new_available": fresh.len(), "next_due": future.iter().min(),
         });
         Ok(([learning, review, fresh].concat(), summary))
     }
@@ -365,7 +359,7 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         let inner = self.lock();
         let words = pool_by_key(&inner.vocabulary)?;
         let states = memory_rows(&inner.db)?;
-        Ok(Self::plan(&inner.db, &words, &states, self.now())?.1)
+        Ok(Self::plan(&words, &states, self.now())?.1)
     }
 
     /// Difficult: words answered wrong at least once, by smoothed error rate then error count
@@ -398,7 +392,7 @@ pub(crate) fn describe_row(srs: &Srs, row: &MemoryRow, now: Time) -> ApiResult<V
         let words = pool_by_key(&inner.vocabulary)?;
         let tx = inner.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let states = memory_rows(&tx)?;
-        let (plan, summary) = Self::plan(&tx, &words, &states, now)?;
+        let (plan, summary) = Self::plan(&words, &states, now)?;
         tx.execute("DELETE FROM practice_items WHERE issued_at < ?", [time_text(now - TimeDelta::days(7))])?;
         // Extra modes may review cards that are not yet due (see `submit`).
         let keys = match mode {

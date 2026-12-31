@@ -52,6 +52,8 @@ class MockServer:
         self.words = list(words)
         self.log = list(log or [])
         self.parameters = None
+        # Seconds before the vocabulary is served, to simulate a slow server.
+        self.vocab_delay = 0
         mock = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -68,6 +70,7 @@ class MockServer:
                     return self.reply(mock.parameters)
                 if self.path != '/api/vocab':
                     return self.reply({}, 404)
+                time.sleep(mock.vocab_delay)
                 self.reply({'format': 1, 'words': mock.words, 'sync_history': [],
                             'last_anki_sync_at': '2026-01-01T00:00:00.000000Z'})
 

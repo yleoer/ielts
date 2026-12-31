@@ -65,7 +65,7 @@
 
 ## 接口
 
-本地路由 `GET /api/practice/queue`、`POST /api/practice/attempts` 和 `GET /api/memory/summary` 分别提供动态队列、逐题保存和记忆统计，路径与 JSON 沿用网页版。队列响应不返回 `session_limit`；`summary.new_available` 为全部尚未开始词数，`new_today` 为北京时间当天已引入新词数。正式队列默认每次一道，不限制每轮总数；自由模式默认及最多返回 20 道带作答编号的题，显式 `limit` 可进一步缩小批量。
+本地路由 `GET /api/practice/queue`、`POST /api/practice/attempts` 和 `GET /api/memory/summary` 分别提供动态队列、逐题保存和记忆统计，路径与 JSON 沿用网页版。队列响应不返回 `session_limit`；`summary.new_available` 为全部尚未开始词数。正式队列默认每次一道，不限制每轮总数；自由模式默认及最多返回 20 道带作答编号的题，显式 `limit` 可进一步缩小批量。
 
 ## 参数优化
 
