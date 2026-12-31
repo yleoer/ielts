@@ -186,6 +186,32 @@ struct ApiReply {
     body: String,
 }
 
+/// The custom protocol: `/api/*`, otherwise an embedded page or script.
+fn serve(handle: &AppHandle, request: &Request) -> Response<Vec<u8>> {
+    let (status, content_type, body) = if request.path.starts_with("/api/") {
+        let r = handle_api(handle, request);
+        (r.status, r.content_type, r.body)
+    } else {
+        // Static pages are embedded; unknown pages fall back to the practice page.
+        let resolver = handle.asset_resolver();
+        let path = match request.path.as_str() {
+            "/" => "/index.html",
+            p => p,
+        };
+        match resolver.get(path.to_string()).or_else(|| resolver.get("/index.html".into())) {
+            Some(asset) => (200, asset.mime_type, asset.bytes),
+            None => (404, "text/plain".into(), b"not found".to_vec()),
+        }
+    };
+    let mut response = Response::builder().status(status).header(CONTENT_TYPE, content_type);
+    // WebKitGTK treats non-HTTP subresources as fresh forever, so a repeated GET such as
+    // the plan summary would be served from its memory cache. Media URLs are versioned.
+    if request.path.starts_with("/api/") && !request.path.starts_with("/api/media/") {
+        response = response.header(CACHE_CONTROL, "no-store");
+    }
+    response.body(body).unwrap()
+}
+
 /// `/api/*` over IPC, used by the Android page (see the module comment). The body is JSON text,
 /// or base64 for binary uploads such as media package chunks. Runs off the main thread.
 #[tauri::command]
@@ -237,32 +263,11 @@ pub fn run() {
             #[cfg(mobile)]
             mobile::on_window_event(window, event);
         })
-        .register_uri_scheme_protocol(SCHEME, |ctx, request| {
-            let handle = ctx.app_handle();
-            let uri = request.uri().to_string();
-            let req = Request::new(request.method().as_str(), &uri, request.body().clone());
-            let (status, content_type, body) = if req.path.starts_with("/api/") {
-                let r = handle_api(handle, &req);
-                (r.status, r.content_type, r.body)
-            } else {
-                // Static pages are embedded; unknown pages fall back to the practice page.
-                let resolver = handle.asset_resolver();
-                let path = match req.path.as_str() {
-                    "/" => "/index.html",
-                    p => p,
-                };
-                match resolver.get(path.to_string()).or_else(|| resolver.get("/index.html".into())) {
-                    Some(asset) => (200, asset.mime_type, asset.bytes),
-                    None => (404, "text/plain".into(), b"not found".to_vec()),
-                }
-            };
-            let mut response = Response::builder().status(status).header(CONTENT_TYPE, content_type);
-            // WebKitGTK treats non-HTTP subresources as fresh forever, so a repeated GET such as
-            // the plan summary would be served from its memory cache. Media URLs are versioned.
-            if req.path.starts_with("/api/") && !req.path.starts_with("/api/media/") {
-                response = response.header(CACHE_CONTROL, "no-store");
-            }
-            response.body(body).unwrap()
+        .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
+            let handle = ctx.app_handle().clone();
+            let request = Request::new(request.method().as_str(), &request.uri().to_string(), request.body().clone());
+            // Called on the main thread, where a manual sync waiting for the server would freeze the window.
+            tauri::async_runtime::spawn_blocking(move || responder.respond(serve(&handle, &request)));
         })
         .setup(move |app| {
             let state = Arc::new(open_app(app.handle())?);

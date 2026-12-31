@@ -23,7 +23,7 @@ POST /api/practice/attempts 是唯一正式练习写入入口。attempt_id 幂�
 
 GET /api/stats/overview 仅返回累计作答次数、当前连续学习天数和有效时长，不再计算已移除指标的会话数和累计正确率；vocabulary-progress、vocabulary-words 提供完整词库进度与明细，word-errors 提供逐次答错记录。日历和自然月图表使用下述专用接口。
 
-`GET /api/memory/summary` 及练习队列的 summary 仅提供 `total,due_count,new_available,new_today,next_due`，用于练习进度、可用新词和下次复习时间。不再生成七天预报或重复计算当前练习池的掌握分布；完整词库的学习/掌握数量由 vocabulary-progress 计算。
+`GET /api/memory/summary` 及练习队列的 summary 仅提供 `total,due_count,new_available,next_due`，用于练习进度、可用新词和下次复习时间。不再生成七天预报或重复计算当前练习池的掌握分布；完整词库的学习/掌握数量由 vocabulary-progress 计算。
 
 旧 `/api/stats/heatmap`、`/api/stats/accuracy-trend`、`/api/memory/forecast-words` 已删除，返回 404。未来复习日期和历史学习明细统一由 calendar/calendar-words 提供。
 
@@ -33,7 +33,7 @@ GET /api/stats/overview 仅返回累计作答次数、当前连续学习天数�
 
 `GET /api/stats/calendar` 返回 `{start_date,end_date,today,days}`，日期边界统一由core 北京时间确定。范围是前六个月、当月和后五个月，共 12 个完整自然月；days 包含范围内的所有日期，缺少记录补零。每项为 `{date,practiced,attempts,accuracy,due_count}`：practiced 为当日作答去重词数，attempts 为作答次数，accuracy 为当日正确率（无作答时 null）；due_count 为当前练习池已有 FSRS 卡片的到期词数，逾期归今天，过去日期的 due_count 为 0。学习记录包含当前已移出词池的历史，待复习不包含移出词和未开始词，不预测重复复习。
 
-`GET /api/stats/calendar-words?date=YYYY-MM-DD` 返回 `{practiced:[...],due:[...]}`，两个数组均不截断。practiced 每个稳定词条取当天最新快照，当前词条可用时使用当前信息，否则回退日志中的拼写和释义；due 只按当前计划、当前练习池计算。两组均提供 correct_attempts/total_attempts、当前 FSRS 字段（如有）。没有数据的日期返回两个空数组；非法或超出当前 12 个月范围的日期返回 400。接口只读，日历格子与明细共用范围、去重和到期分桶规则。
+`GET /api/stats/calendar-words?date=YYYY-MM-DD` 返回 `{practiced:[...],due:[...]}`，两个数组均不截断。practiced 每个稳定词条取当天最新快照，当前词条可用时使用当前信息，否则回退日志中的拼写和释义；due 只按当前计划、当前练习池计算。两组均提供 correct_attempts/total_attempts、当前 FSRS 字段（如有）。没有数据的日期返回两个空数组；非法或超出当前 12 个月范围的日期返回 400。接口只读，日历格子与明细共用范围、去重和到期分桶规则。按日期筛选作答时，先把北京日期换算成 UTC 起止时间再与 `reviewed_at` 比较，以便使用 `idx_reviews_time` 索引；分组仍按北京日期。
 
 `GET /api/stats/recent-activity` 返回 `{start_date,end_date,days}`，end_date 为core 北京时间今天，start_date 为今天减去 29 天；days 按日期升序固定覆盖这 30 个自然日，不包含未来日期，每项为 `{date,words,accuracy}`。words 是词间各练习模式（错词重练除外）有效作答次数，accuracy 是正确率，缺记录时分别为 0/null。旧自然月接口 `/api/stats/monthly-activity` 已移除。
 
@@ -55,7 +55,7 @@ GET /api/stats/overview 仅返回累计作答次数、当前连续学习天数�
 
 ## 单词答错记录接口
 
-`GET /api/stats/word-errors?source_id=...` 按稳定 SourceId 读取词间作答日志，返回 `{items,correct_attempts,total_attempts}`，两个 attempts 字段为全部作答的正确/总次数；items 仅含 `is_correct=0` 的逐次记录，每项包含 `id,word,user_input,reviewed_at`，保留当时答案与原始输入，按 id 倒序一次全部返回，不分页。前端仅显示时间和输入；word 用于定位输入的错写、多写与漏写位置，不另行展示正确答案或错误类型。相同词面、不同 SourceId 不混用历史。同一提交幂等重试不增加次数，订正和即时错词重练不计入。
+`GET /api/stats/word-errors?source_id=...` 按稳定 SourceId 读取词间作答日志，返回 `{items,correct_attempts,total_attempts}`，两个 attempts 字段为全部作答的正确/总次数；items 仅含 `is_correct=0` 的逐次记录，每项包含 `id,word,user_input,reviewed_at`，保留当时答案与原始输入，按作答时间倒序（`reviewed_at, attempt_id`，与重放顺序一致）一次全部返回，不分页；其他设备较早的作答同步得晚，本机 id 反而更大，所以不按 id 排序。前端仅显示时间和输入；word 用于定位输入的错写、多写与漏写位置，不另行展示正确答案或错误类型。相同词面、不同 SourceId 不混用历史。同一提交幂等重试不增加次数，订正和即时错词重练不计入。
 
 source_id 不可为空，否则返回 400。没有作答历史或只有正确作答时返回空 items 与对应计数；数据查询只读。`/api/stats/calendar-words` 的两组单词同样包含 `correct_attempts/total_attempts`，使所有单词明细弹窗展示一致。
 

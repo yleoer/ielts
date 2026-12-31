@@ -270,6 +270,17 @@ def extra_modes_and_sync(t: Session, mock):
     t.practice(lambda s: s['idle'], 15, 'practice waiting page')
 
 
+def slow_manual_sync(t: Session, mock):
+    # The shell must not wait for the server on the main thread: that freezes the window. Rejected
+    # while the background sync is running, so `wait` tries again.
+    mock.vocab_delay = 3
+    s = t.wait("""const start = performance.now(), elapsed = () => Math.round(performance.now() - start);
+      const sync = axios.post('/api/sync/now').then(elapsed), local = axios.get('/api/memory/summary').then(elapsed);
+      return Promise.all([sync, local]).then(([sync, local]) => ({ sync, local }));""", bool, 30, 'manual sync')
+    mock.vocab_delay = 0
+    t.check('local requests are answered while a manual sync waits for the server', s['sync'] >= 3000 and s['local'] < 1000, s)
+
+
 def close_to_tray(t: Session):
     t.click_button('自由练习')
     s = t.practice(lambda s: s['word'] and not s['showAnswer'], 10, 'free word')
@@ -287,7 +298,8 @@ def close_to_tray(t: Session):
 def run(base: str, app: str, mock, shots: Path) -> int:
     t = Session(base, app, shots)
     try:
-        for flow in (lambda t: practice_round(t, mock), stats_page, lambda t: extra_modes_and_sync(t, mock), close_to_tray):
+        for flow in (lambda t: practice_round(t, mock), stats_page, lambda t: extra_modes_and_sync(t, mock),
+                     lambda t: slow_manual_sync(t, mock), close_to_tray):
             flow(t)
     except Exception as error:  # noqa: BLE001 - report, keep the screenshot, still clean up
         print(f'ERROR {error}')

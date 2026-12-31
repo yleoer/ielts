@@ -176,9 +176,9 @@ fn sync(store: &Store, remote: &dyn Remote, vocabulary: bool) -> ApiResult<Value
     let device_id = store.device_id()?;
     let mut cursor = store.sync_cursor()?;
     let (mut uploaded, mut merged) = (0, 0);
+    let mut pending = store.pending_uploads(UPLOAD_BATCH)?;
     // Each round either uploads pending answers or advances the cursor, so it ends.
     loop {
-        let pending = store.pending_uploads(UPLOAD_BATCH)?;
         let response = remote.sync(&json!({"device_id": device_id, "cursor": cursor, "attempts": pending})).map_err(failed)?;
         let attempts = response["attempts"].as_array().map_or(&[][..], Vec::as_slice);
         let next = response["next_cursor"].as_i64().filter(|n| *n >= cursor)
@@ -186,6 +186,9 @@ fn sync(store: &Store, remote: &dyn Remote, vocabulary: bool) -> ApiResult<Value
         merged += store.merge_remote(&pending, attempts, next)?;
         uploaded += pending.len();
         cursor = next;
+        // Checked locally, so a single answer takes one request, and one saved during the request
+        // (its own nudge is refused while this sync runs) still goes up now.
+        pending = store.pending_uploads(UPLOAD_BATCH)?;
         if pending.is_empty() && response["more"] != true {
             break;
         }
